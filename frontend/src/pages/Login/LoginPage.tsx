@@ -21,8 +21,15 @@ export default function LoginPage() {
       await login(email, password)
       const role = useAuthStore.getState().user?.role
       navigate(role === 'EMPLOYEE' ? '/ponto' : '/gestor', { replace: true })
-    } catch {
-      setError('E-mail ou senha incorretos. Tente novamente.')
+    } catch (err: any) {
+      const status = err?.response?.status
+      if (status === 401 || status === 400) {
+        setError('E-mail ou senha incorretos. Tente novamente.')
+      } else if (status === 429) {
+        setError('Muitas tentativas. Aguarde alguns minutos e tente de novo.')
+      } else {
+        setError('Servidor indisponível no momento. Tente novamente em alguns minutos.')
+      }
     } finally {
       setLoading(false)
     }
