@@ -1,0 +1,67 @@
+import { Router, Request, Response, NextFunction } from 'express'
+import { z } from 'zod'
+import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import {
+  listAudits, getAudit, openAudit, reanalyzeAudit, reviewFinding, closeAudit, deleteAudit,
+} from './punch-audits.service'
+
+const router = Router()
+router.use(requireAuth, requireRole('ADMIN', 'MANAGER'))
+
+const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data deve estar no formato AAAA-MM-DD')
+
+router.get('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { status, userId } = z.object({
+      status: z.enum(['OPEN', 'CLOSED']).optional(),
+      userId: z.string().optional(),
+    }).parse(req.query)
+    res.json(await listAudits({ status, userId }))
+  } catch (e) { next(e) }
+})
+
+router.post('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = z.object({ userId: z.string().min(1), periodStart: dateKey, periodEnd: dateKey }).parse(req.body)
+    res.status(201).json(await openAudit({ ...data, openedBy: (req as AuthRequest).userId }))
+  } catch (e) { next(e) }
+})
+
+router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.json(await getAudit(req.params.id as string))
+  } catch (e) { next(e) }
+})
+
+router.post('/:id/reanalyze', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.json(await reanalyzeAudit(req.params.id as string))
+  } catch (e) { next(e) }
+})
+
+router.patch('/:id/findings/:findingId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { status, note } = z.object({
+      status: z.enum(['PENDING', 'JUSTIFIED', 'IRREGULAR']),
+      note: z.string().max(1000).optional(),
+    }).parse(req.body)
+    res.json(await reviewFinding(req.params.id as string, req.params.findingId as string, (req as AuthRequest).userId, status, note))
+  } catch (e) { next(e) }
+})
+
+router.post('/:id/close', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { conclusion } = z.object({
+      conclusion: z.string().trim().min(10, 'Escreva um parecer com pelo menos 10 caracteres').max(4000),
+    }).parse(req.body)
+    res.json(await closeAudit(req.params.id as string, (req as AuthRequest).userId, conclusion))
+  } catch (e) { next(e) }
+})
+
+router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.json(await deleteAudit(req.params.id as string))
+  } catch (e) { next(e) }
+})
+
+export default router

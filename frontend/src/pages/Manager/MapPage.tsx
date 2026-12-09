@@ -7,7 +7,7 @@ import {
   ChevronLeft, ChevronRight, Search, Download, UserPlus,
   Edit2, UserX, UserCheck, RefreshCw, MapPin, Navigation,
   Camera, Car, FileText, Copy, CheckCircle2, AlertCircle, X, Briefcase,
-  LayoutDashboard
+  LayoutDashboard, ShieldCheck
 } from 'lucide-react'
 import { useLocationStore } from '../../stores/location.store'
 import { useSocket } from '../../hooks/useSocket'
@@ -16,6 +16,7 @@ import { useAuthStore } from '../../stores/auth.store'
 import EmployeeDayModal from './EmployeeDayModal'
 import HRPanel from './HRPanel'
 import DashboardPage from './DashboardPage'
+import AuditPanel from './AuditPanel'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { Button } from '../../components/ui/Button'
@@ -53,7 +54,7 @@ const PUNCH_BADGE_VARIANT: Record<string, 'success' | 'warning' | 'info' | 'dang
   ENTRADA: 'success', SAIDA_ALMOCO: 'warning', RETORNO_ALMOCO: 'info', SAIDA: 'danger',
 }
 
-type Tab = 'dashboard' | 'mapa' | 'funcionarios' | 'pontos' | 'historico' | 'rastreamento' | 'rh'
+type Tab = 'dashboard' | 'mapa' | 'funcionarios' | 'pontos' | 'historico' | 'rastreamento' | 'rh' | 'auditoria'
 type UnitFilter = 'all' | 'Natal' | 'Caruaru'
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
@@ -64,6 +65,7 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: 'historico',    label: 'Histórico',     icon: <History size={18} /> },
   { id: 'rastreamento', label: 'Rastreamento',  icon: <Radio size={18} /> },
   { id: 'rh',           label: 'RH',            icon: <Briefcase size={18} /> },
+  { id: 'auditoria',    label: 'Auditoria',     icon: <ShieldCheck size={18} /> },
 ]
 
 function FitTrail({ trail }: { trail: [number, number][] }) {
@@ -1045,6 +1047,14 @@ export default function MapPage() {
         {tab === 'rh' && (
           <div className="p-4">
             <HRPanel employees={employees} />
+          </div>
+        )}
+
+        {tab === 'auditoria' && (
+          <div className="h-full overflow-y-auto p-4">
+            <div className="max-w-5xl mx-auto">
+              <AuditPanel employees={employees} />
+            </div>
           </div>
         )}
 

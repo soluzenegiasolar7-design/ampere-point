@@ -38,6 +38,23 @@ enum AbsenceType {
   ABONADA
 }
 
+enum AuditStatus {
+  OPEN
+  CLOSED
+}
+
+enum AuditSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum AuditFindingStatus {
+  PENDING
+  JUSTIFIED
+  IRREGULAR
+}
+
 enum HourBankEntryType {
   DAYOFF_DEBIT
   MANUAL_CREDIT
@@ -69,6 +86,7 @@ model User {
   dayOffs         DayOff[]
   timeAdjustments TimeAdjustment[]
   hourBankEntries HourBankEntry[]
+  punchAudits     PunchAudit[]
 
   @@map("users")
 }
@@ -236,4 +254,46 @@ model HourBankEntry {
 
   @@index([userId, date])
   @@map("hour_bank_entries")
+}
+
+// Auditoria de ponto: o gestor abre para um funcionário + período, o sistema
+// gera os achados (irregularidades) e o gestor classifica cada um antes de concluir.
+// periodStart/periodEnd e PunchAuditFinding.date são "somente data" (meia-noite UTC).
+model PunchAudit {
+  id          String              @id @default(uuid())
+  userId      String
+  user        User                @relation(fields: [userId], references: [id])
+  periodStart DateTime
+  periodEnd   DateTime
+  status      AuditStatus         @default(OPEN)
+  openedBy    String
+  conclusion  String?
+  closedBy    String?
+  closedAt    DateTime?
+  analyzedAt  DateTime            @default(now())
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  findings    PunchAuditFinding[]
+
+  @@index([userId])
+  @@map("punch_audits")
+}
+
+model PunchAuditFinding {
+  id          String             @id @default(uuid())
+  auditId     String
+  audit       PunchAudit         @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  date        DateTime
+  type        String
+  severity    AuditSeverity
+  description String
+  refId       String? // id do ponto (TimeEntry) ou do ajuste (TimeAdjustment) ligado ao achado
+  status      AuditFindingStatus @default(PENDING)
+  note        String?
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  createdAt   DateTime           @default(now())
+
+  @@index([auditId])
+  @@map("punch_audit_findings")
 }
