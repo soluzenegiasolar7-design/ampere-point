@@ -1045,7 +1045,7 @@ export default function MapPage() {
 
         {/* ── RASTREAMENTO ── */}
         {tab === 'rh' && (
-          <div className="p-4">
+          <div className="h-full overflow-y-auto p-4">
             <HRPanel employees={employees} />
           </div>
         )}
