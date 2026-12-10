@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { activity } from '../activities/activities.service'
 import { createAdjustment, listMyAdjustments, listAllAdjustments, reviewAdjustment } from './time-adjustments.service'
 import { AppError } from '../../shared/errors/AppError'
 
@@ -21,13 +22,15 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     // no fuso BRT (-03:00), pra virar um instante real
     const requestedTime = new Date(`${data.date}T${data.requestedTime}:00-03:00`)
     if (isNaN(requestedTime.getTime())) throw new AppError('Data ou horário inválido', 400)
-    res.status(201).json(await createAdjustment({
+    const created = await createAdjustment({
       userId: (req as AuthRequest).userId,
       date: new Date(data.date),
       punchType: data.punchType as any,
       requestedTime,
       reason: data.reason,
-    }))
+    })
+    await activity.adjustmentRequested((req as AuthRequest).userId, created.id)
+    res.status(201).json(created)
   } catch (e) { next(e) }
 })
 
@@ -49,7 +52,9 @@ router.patch('/:id/review', requireRole('ADMIN', 'MANAGER'), async (req: Request
       status: z.enum(['APPROVED', 'REJECTED']),
       reviewNote: z.string().optional(),
     }).parse(req.body)
-    res.json(await reviewAdjustment(req.params.id as string, (req as AuthRequest).userId, status as any, reviewNote))
+    const result = await reviewAdjustment(req.params.id as string, (req as AuthRequest).userId, status as any, reviewNote)
+    await activity.adjustmentReviewed((req as AuthRequest).userId, req.params.id as string)
+    res.json(result)
   } catch (e) { next(e) }
 })
 

@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import multer from 'multer'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { activity } from '../activities/activities.service'
 import { uploadPayslip, listMyPayslips, listUserPayslips, downloadPayslip } from './payslips.service'
 
 const router = Router()
@@ -18,6 +19,7 @@ router.post('/', requireRole('ADMIN', 'MANAGER'), upload.single('file'), async (
       fileData: req.file.buffer,
       uploadedBy: (req as AuthRequest).userId,
     })
+    await activity.payslipUploaded((req as AuthRequest).userId, result)
     res.status(201).json(result)
   } catch (e) { next(e) }
 })

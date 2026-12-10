@@ -317,3 +317,22 @@ model Holiday {
   @@index([date])
   @@map("holidays")
 }
+
+// Registro de atividades: quem fez o quê e quando (solicitações, aprovações/recusas,
+// correções de ponto, banco de horas, feriados, auditorias, cadastros).
+// actorId null = autor não registrado (ex.: histórico anterior ao registro).
+model ActivityLog {
+  id           String   @id @default(uuid())
+  createdAt    DateTime @default(now())
+  actorId      String?
+  targetUserId String?
+  category     String
+  action       String
+  entityId     String?
+  summary      String
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@map("activity_logs")
+}

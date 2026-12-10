@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { activity } from '../activities/activities.service'
 import { createVacation, listMyVacations, listAllVacations, listUserVacations, reviewVacation } from './vacations.service'
 
 const router = Router()
@@ -18,12 +19,14 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     const auth = req as AuthRequest
     const data = createSchema.parse(req.body)
     const targetUserId = ['ADMIN', 'MANAGER'].includes(auth.userRole) && data.userId ? data.userId : auth.userId
-    res.status(201).json(await createVacation({
+    const created = await createVacation({
       userId: targetUserId,
       startDate: new Date(data.startDate),
       endDate: new Date(data.endDate),
       notes: data.notes,
-    }))
+    })
+    await activity.vacationCreated(auth.userId, created.id)
+    res.status(201).json(created)
   } catch (e) { next(e) }
 })
 
@@ -48,7 +51,9 @@ router.get('/user/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request
 router.patch('/:id/review', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { status } = z.object({ status: z.enum(['APPROVED', 'REJECTED']) }).parse(req.body)
-    res.json(await reviewVacation(req.params.id as string, (req as AuthRequest).userId, status as any))
+    const result = await reviewVacation(req.params.id as string, (req as AuthRequest).userId, status as any)
+    await activity.vacationReviewed((req as AuthRequest).userId, req.params.id as string)
+    res.json(result)
   } catch (e) { next(e) }
 })
 

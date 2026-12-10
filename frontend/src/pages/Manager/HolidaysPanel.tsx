@@ -10,6 +10,14 @@ interface Holiday { id: string; date: string; name: string; type: 'FERIADO' | 'F
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 const UNITS = ['Natal', 'Caruaru']
 
+// Nacionais (sem unidade) juntos; estaduais + municipais separados por região
+const GROUPS: { title: string; match: (unit: string | null) => boolean }[] = [
+  { title: 'Nacionais e pontos facultativos · todas as unidades', match: u => !u },
+  { title: 'Natal · Rio Grande do Norte', match: u => u === 'Natal' },
+  { title: 'Caruaru · Pernambuco', match: u => u === 'Caruaru' },
+  { title: 'Outras unidades', match: u => !!u && !UNITS.includes(u) },
+]
+
 const inputCls = 'bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 w-full'
 const labelCls = 'text-xs text-slate-500 block mb-1'
 
@@ -128,18 +136,30 @@ export default function HolidaysPanel() {
         ) : items.length === 0 ? (
           <p className="text-sm text-slate-500 text-center py-10">Nenhum feriado cadastrado para {year}.</p>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {items.map(h => (
-              <div key={h.id} className="flex items-center gap-3 px-4 py-2.5">
-                <span className="text-sm text-slate-600 w-32 shrink-0 tabular-nums">{fmtDay(h.date)}</span>
-                <span className="text-sm text-slate-900 flex-1 min-w-0">{h.name}</span>
-                {h.type === 'FERIADO' ? <Badge variant="danger">Feriado</Badge> : <Badge variant="info">Facultativo</Badge>}
-                <span className="text-xs text-slate-500 w-28 text-right">{h.unit ? `Só ${h.unit}` : 'Todas as unidades'}</span>
-                <button onClick={() => remove(h)} title="Excluir" className="text-slate-400 hover:text-red-600 p-1">
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            ))}
+          <div>
+            {GROUPS.map(g => {
+              const list = items.filter(h => g.match(h.unit))
+              if (list.length === 0) return null
+              return (
+                <div key={g.title}>
+                  <p className="px-4 py-2 bg-slate-50 border-y border-slate-100 text-xs font-semibold text-slate-600 uppercase tracking-wide">
+                    {g.title} <span className="font-normal normal-case text-slate-400">· {list.length}</span>
+                  </p>
+                  <div className="divide-y divide-slate-100">
+                    {list.map(h => (
+                      <div key={h.id} className="flex items-center gap-3 px-4 py-2.5">
+                        <span className="text-sm text-slate-600 w-32 shrink-0 tabular-nums">{fmtDay(h.date)}</span>
+                        <span className="text-sm text-slate-900 flex-1 min-w-0">{h.name}</span>
+                        {h.type === 'FERIADO' ? <Badge variant="danger">Feriado</Badge> : <Badge variant="info">Facultativo</Badge>}
+                        <button onClick={() => remove(h)} title="Excluir" className="text-slate-400 hover:text-red-600 p-1">
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
           </div>
         )}
       </div>

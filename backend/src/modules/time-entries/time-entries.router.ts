@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { punch, listTodayEntries, listAllTodayEntries, listAllEntriesByDate, listEntriesByDate, listEntriesByRange, nextPunchType, recalcRange, deleteEntry, updateEntryTimestamp } from './time-entries.service'
 import { requireAuth, requireAuthPhoto, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { activity } from '../activities/activities.service'
 import multer from 'multer'
 import { getIo } from '../../socket/io'
 import { prisma } from '../../config/database'
@@ -140,14 +141,20 @@ router.get('/user/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request
 // ── Correção direta (ADMIN/MANAGER) ──
 router.delete('/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await deleteEntry(req.params.id as string))
+    const before = await prisma.timeEntry.findUnique({ where: { id: req.params.id as string }, select: { id: true, userId: true, type: true, timestamp: true } })
+    const result = await deleteEntry(req.params.id as string)
+    if (before) await activity.punchDeleted((req as AuthRequest).userId, before)
+    res.json(result)
   } catch (e) { next(e) }
 })
 
 router.patch('/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { timestamp } = z.object({ timestamp: z.string() }).parse(req.body)
-    res.json(await updateEntryTimestamp(req.params.id as string, timestamp))
+    const before = await prisma.timeEntry.findUnique({ where: { id: req.params.id as string }, select: { id: true, userId: true, type: true, timestamp: true } })
+    const updated = await updateEntryTimestamp(req.params.id as string, timestamp)
+    if (before) await activity.punchCorrected((req as AuthRequest).userId, before, updated.timestamp)
+    res.json(updated)
   } catch (e) { next(e) }
 })
 
@@ -155,7 +162,9 @@ router.patch('/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: 
 router.post('/recalc', requireRole('ADMIN'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const days = Math.min(400, Math.max(1, Number(req.query.days) || 90))
-    res.json({ days, workDaysRecalculated: await recalcRange(days) })
+    const count = await recalcRange(days)
+    await activity.hoursRecalculated((req as AuthRequest).userId, days, count)
+    res.json({ days, workDaysRecalculated: count })
   } catch (e) { next(e) }
 })
 

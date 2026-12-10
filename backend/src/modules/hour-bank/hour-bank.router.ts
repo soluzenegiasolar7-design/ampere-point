@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { activity } from '../activities/activities.service'
+import { prisma } from '../../config/database'
 import {
   getMyHourBank, getUserHourBank, getTeamHourBank,
   createManualAdjustment, listEntries, deleteManualEntry,
@@ -55,19 +57,23 @@ const adjustmentSchema = z.object({
 router.post('/adjustments', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const data = adjustmentSchema.parse(req.body)
-    res.status(201).json(await createManualAdjustment({
+    const created = await createManualAdjustment({
       userId: data.userId,
       minutes: data.minutes,
       date: new Date(data.date),
       reason: data.reason,
       createdBy: (req as AuthRequest).userId,
-    }))
+    })
+    await activity.hourBankCreated((req as AuthRequest).userId, created)
+    res.status(201).json(created)
   } catch (e) { next(e) }
 })
 
 router.delete('/entries/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const before = await prisma.hourBankEntry.findUnique({ where: { id: req.params.id as string } })
     await deleteManualEntry(req.params.id as string)
+    if (before) await activity.hourBankDeleted((req as AuthRequest).userId, before)
     res.status(204).end()
   } catch (e) { next(e) }
 })

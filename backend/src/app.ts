@@ -19,6 +19,7 @@ import timeAdjustmentsRouter from './modules/time-adjustments/time-adjustments.r
 import hourBankRouter from './modules/hour-bank/hour-bank.router'
 import punchAuditsRouter from './modules/punch-audits/punch-audits.router'
 import holidaysRouter from './modules/holidays/holidays.router'
+import activitiesRouter from './modules/activities/activities.router'
 
 const app = express()
 // Railway fica na frente como proxy: sem isso todos os celulares aparecem com o mesmo IP
@@ -56,6 +57,7 @@ app.use('/api/time-adjustments', timeAdjustmentsRouter)
 app.use('/api/hour-bank', hourBankRouter)
 app.use('/api/punch-audits', punchAuditsRouter)
 app.use('/api/holidays', holidaysRouter)
+app.use('/api/activities', activitiesRouter)
 
 app.use(errorHandler)
 

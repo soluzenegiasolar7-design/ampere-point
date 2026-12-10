@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { activity } from '../activities/activities.service'
+import { prisma } from '../../config/database'
 import { listHolidays, createHoliday, deleteHoliday } from './holidays.service'
 
 const router = Router()
@@ -21,13 +23,18 @@ router.post('/', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Resp
       type: z.enum(['FERIADO', 'FACULTATIVO']).default('FERIADO'),
       unit: z.string().trim().min(1).nullable().optional(),
     }).parse(req.body)
-    res.status(201).json(await createHoliday({ ...data, unit: data.unit ?? null, createdBy: (req as AuthRequest).userId }))
+    const created = await createHoliday({ ...data, unit: data.unit ?? null, createdBy: (req as AuthRequest).userId })
+    await activity.holiday((req as AuthRequest).userId, true, created)
+    res.status(201).json(created)
   } catch (e) { next(e) }
 })
 
 router.delete('/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await deleteHoliday(req.params.id as string))
+    const before = await prisma.holiday.findUnique({ where: { id: req.params.id as string } })
+    const result = await deleteHoliday(req.params.id as string)
+    if (before) await activity.holiday((req as AuthRequest).userId, false, before)
+    res.json(result)
   } catch (e) { next(e) }
 })
 

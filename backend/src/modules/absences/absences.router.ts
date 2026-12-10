@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { activity } from '../activities/activities.service'
 import { AppError } from '../../shared/errors/AppError'
 import { createAbsence, listMyAbsences, listAllAbsences, listUserAbsences, reviewAbsence, getAbsenceAttachment } from './absences.service'
 
@@ -34,14 +35,16 @@ router.post('/', upload.single('attachment'), async (req: Request, res: Response
     if (req.file && !ALLOWED_MIME.includes(req.file.mimetype) && !MIME_BY_EXT[fileExt]) {
       throw new AppError('Formato não aceito. Envie foto (JPG, PNG, HEIC) ou PDF', 400)
     }
-    res.status(201).json(await createAbsence({
+    const created = await createAbsence({
       userId: targetUserId,
       date: new Date(data.date),
       type: (isManager ? data.type : 'ATESTADO') as any,
       reason: data.reason,
       attachmentData: req.file?.buffer,
       attachmentName: req.file?.originalname,
-    }))
+    })
+    await activity.absenceCreated(auth.userId, created.id)
+    res.status(201).json(created)
   } catch (e) { next(e) }
 })
 
@@ -80,7 +83,9 @@ router.patch('/:id/review', requireRole('ADMIN', 'MANAGER'), async (req: Request
       status: z.enum(['APPROVED', 'REJECTED']),
       reviewNote: z.string().optional(),
     }).parse(req.body)
-    res.json(await reviewAbsence(req.params.id as string, (req as AuthRequest).userId, status as any, reviewNote))
+    const result = await reviewAbsence(req.params.id as string, (req as AuthRequest).userId, status as any, reviewNote)
+    await activity.absenceReviewed((req as AuthRequest).userId, req.params.id as string)
+    res.json(result)
   } catch (e) { next(e) }
 })
 

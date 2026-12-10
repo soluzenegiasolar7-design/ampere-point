@@ -2,6 +2,8 @@ import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { listUsers, createUser, updateUser, getUser } from './users.service'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { activity } from '../activities/activities.service'
+import { prisma } from '../../config/database'
 
 const router = Router()
 router.use(requireAuth)
@@ -52,14 +54,19 @@ const updateSchema = z.object({
 router.post('/', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const data = createSchema.parse(req.body)
-    res.status(201).json(await createUser(data))
+    const created = await createUser(data)
+    await activity.userCreated((req as AuthRequest).userId, created)
+    res.status(201).json(created)
   } catch (e) { next(e) }
 })
 
 router.patch('/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const data = updateSchema.parse(req.body)
-    res.json(await updateUser(req.params.id as string, data))
+    const before = await prisma.user.findUnique({ where: { id: req.params.id as string }, select: { isActive: true, name: true, role: true, unit: true, phone: true, cpf: true, pis: true, hireDate: true, contractHours: true } })
+    const updated = await updateUser(req.params.id as string, data)
+    if (before) await activity.userUpdated((req as AuthRequest).userId, req.params.id as string, data, before)
+    res.json(updated)
   } catch (e) { next(e) }
 })
 
