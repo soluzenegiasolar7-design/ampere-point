@@ -4,6 +4,7 @@ import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
 import { logActivity } from '../activities/activities.service'
 import { buildTimesheetPdf, stampSignedPdf, monthLabel } from './signatures.pdf'
+import { reverseGeocode } from '../time-entries/time-entries.service'
 
 const TZ = 'America/Recife'
 const MAX_MONTHS = 6 // documentos dos últimos meses que aparecem para assinar
@@ -123,8 +124,10 @@ export async function listMyDocuments(userId: string) {
 
 export async function signDocument(userId: string, kind: SignedDocKind, year: number, month: number, d: {
   selfie: Buffer; ip: string | null; userAgent: string | null
+  latitude?: number; longitude?: number; accuracy?: number
 }) {
   if (!d.selfie?.length) throw new AppError('Tire a selfie para autorizar a assinatura', 400)
+  if (d.latitude == null || d.longitude == null) throw new AppError('Ative a localização do celular para assinar — o local da assinatura fica registrado no documento', 400)
   const signature = await getActiveSignature(userId)
   if (!signature) throw new AppError('Cadastre sua assinatura antes de assinar documentos', 400)
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, cpf: true, unit: true } })
@@ -139,11 +142,13 @@ export async function signDocument(userId: string, kind: SignedDocKind, year: nu
 
   const code = newCode()
   const signedAt = new Date()
+  const address = await reverseGeocode(d.latitude, d.longitude)
   let signedPdf: Uint8Array
   try {
     signedPdf = await stampSignedPdf(bytes, {
       documentLabel: docLabel(kind, month, year), name: user.name, cpf: user.cpf, unit: user.unit,
       signedAt, ip: d.ip, userAgent: d.userAgent?.slice(0, 160) ?? null, hash, code,
+      location: { latitude: d.latitude, longitude: d.longitude, accuracy: d.accuracy ?? null, address },
       signaturePng: new Uint8Array(signature.imageData), selfie: new Uint8Array(d.selfie),
     })
   } catch (e) {
@@ -154,6 +159,7 @@ export async function signDocument(userId: string, kind: SignedDocKind, year: nu
   const data = {
     payslipId, signatureId: signature.id, selfieData: d.selfie as any, signedPdf: Buffer.from(signedPdf) as any,
     documentHash: hash, code, ip: d.ip, userAgent: d.userAgent?.slice(0, 300) ?? null, signedAt,
+    latitude: d.latitude, longitude: d.longitude, accuracy: d.accuracy ?? null, address,
   }
   const doc = existing
     ? await prisma.signedDocument.update({ where: { id: existing.id }, data, select: { id: true, signedAt: true, code: true } })

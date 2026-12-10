@@ -5,7 +5,7 @@ import { createLog } from '../gps-logs/gps-logs.service'
 import { randomUUID } from 'crypto'
 import { assertRestCompleted } from './rest-rule'
 
-async function reverseGeocode(lat: number, lon: number): Promise<string | null> {
+export async function reverseGeocode(lat: number, lon: number): Promise<string | null> {
   try {
     const res = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&accept-language=pt-BR`,

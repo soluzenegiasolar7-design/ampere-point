@@ -373,6 +373,10 @@ model SignedDocument {
   code         String        @unique
   ip           String?
   userAgent    String?
+  latitude     Float?
+  longitude    Float?
+  accuracy     Float?
+  address      String?
   signedAt     DateTime      @default(now())
 
   @@unique([userId, kind, month, year])

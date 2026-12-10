@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { PenLine, ChevronDown, Camera, CheckCircle2, AlertCircle, FileText, Download, X, RefreshCw, Sparkles } from 'lucide-react'
+import { PenLine, ChevronDown, Camera, CheckCircle2, AlertCircle, FileText, Download, X, RefreshCw, Sparkles, MapPin } from 'lucide-react'
 import { api, photoUrl } from '../../services/api'
 import { useCamera } from '../../hooks/useCamera'
 import { detectSignatures, downscaleJpeg } from '../../utils/signatureDetect'
@@ -40,6 +40,9 @@ export default function SignaturesSection() {
   const [reviewed, setReviewed] = useState(false)
   const [cameraOn, setCameraOn] = useState(false)
   const [sending, setSending] = useState(false)
+  // local da assinatura (vai impresso no PDF)
+  const [pos, setPos] = useState<{ latitude: number; longitude: number; accuracy: number } | null>(null)
+  const [posError, setPosError] = useState('')
   const cam = useCamera('user')
 
   const load = useCallback(async () => {
@@ -104,8 +107,18 @@ export default function SignaturesSection() {
   function closeSign() {
     cam.stop(); setCameraOn(false); setSigning(null)
   }
+  function locate() {
+    setPos(null); setPosError('')
+    if (!navigator.geolocation) { setPosError('Este aparelho não informa a localização.'); return }
+    navigator.geolocation.getCurrentPosition(
+      p => setPos({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy }),
+      () => setPosError('Não foi possível obter sua localização. Ative o GPS e permita o acesso à localização.'),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    )
+  }
   async function openCamera() {
     setCameraOn(true)
+    locate()
     await cam.start()
   }
   async function captureAndSign() {
@@ -114,8 +127,12 @@ export default function SignaturesSection() {
     try {
       const selfie = await cam.capture()
       if (!selfie) throw new Error('Não foi possível capturar a selfie. Tente de novo.')
+      if (!pos) throw new Error('Aguarde a localização ser obtida.')
       const form = new FormData()
       form.append('selfie', selfie, 'selfie.jpg')
+      form.append('latitude', String(pos.latitude))
+      form.append('longitude', String(pos.longitude))
+      form.append('accuracy', String(pos.accuracy))
       const r = await api.post(`/api/signatures/my/documents/${signing.kind}/${signing.year}/${signing.month}/sign`, form)
       const label = signing.label
       closeSign()
@@ -168,7 +185,7 @@ export default function SignaturesSection() {
                 ) : (
                   <div className="rounded-xl border border-orange-200 bg-orange-50/50 p-3 space-y-3">
                     <ol className="text-sm text-slate-700 list-decimal pl-5 space-y-1">
-                      <li>Pegue uma <b>folha branca</b> e uma <b>caneta preta ou azul</b>.</li>
+                      <li>Pegue uma <b>folha branca lisa</b> (sem pauta, sem espiral de caderno) e uma <b>caneta preta ou azul</b>.</li>
                       <li>Assine <b>3 vezes, uma embaixo da outra</b>, com espaço entre elas.</li>
                       <li>Tire uma foto só do papel, com boa luz e sem sombra.</li>
                     </ol>
@@ -258,7 +275,7 @@ export default function SignaturesSection() {
                   <input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} className="mt-1" />
                   <span>Conferi o documento e autorizo a aplicação da minha assinatura cadastrada.</span>
                 </label>
-                <p className="text-xs text-slate-500">Para confirmar que é você, o sistema vai tirar uma selfie agora.</p>
+                <p className="text-xs text-slate-500">Para confirmar que é você, o sistema vai tirar uma selfie e registrar o local da assinatura (GPS).</p>
                 <Button className="w-full" disabled={!reviewed} onClick={openCamera}><Camera size={15} /> Continuar com selfie</Button>
               </>
             ) : (
@@ -269,7 +286,12 @@ export default function SignaturesSection() {
                 </div>
                 <canvas ref={cam.canvasRef} className="hidden" />
                 {cam.error && <p className="text-sm text-red-600">{cam.error}</p>}
-                <Button className="w-full" disabled={!cam.ready} loading={sending} onClick={captureAndSign}><PenLine size={15} /> Tirar selfie e assinar</Button>
+                <div className={`flex items-center gap-2 text-xs rounded-lg px-3 py-2 ${pos ? 'bg-emerald-50 text-emerald-700' : posError ? 'bg-red-50 text-red-600' : 'bg-slate-50 text-slate-600'}`}>
+                  {pos ? <MapPin size={14} /> : posError ? <AlertCircle size={14} /> : <Spinner size="sm" className="text-slate-500" />}
+                  <span className="flex-1">{pos ? `Localização obtida (precisão de ${Math.round(pos.accuracy)} m)` : posError || 'Obtendo sua localização...'}</span>
+                  {posError && <button onClick={locate} className="font-semibold underline">Tentar de novo</button>}
+                </div>
+                <Button className="w-full" disabled={!cam.ready || !pos} loading={sending} onClick={captureAndSign}><PenLine size={15} /> Tirar selfie e assinar</Button>
               </>
             )}
           </div>

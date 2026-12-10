@@ -136,6 +136,11 @@ router.post('/my/documents/:kind/:year/:month/sign', upload.single('selfie'), as
       selfie: req.file?.buffer as Buffer,
       ip: fwd || req.ip || null,
       userAgent: req.headers['user-agent'] ?? null,
+      ...z.object({
+        latitude: z.coerce.number().min(-90).max(90).optional(),
+        longitude: z.coerce.number().min(-180).max(180).optional(),
+        accuracy: z.coerce.number().min(0).optional(),
+      }).parse(req.body),
     }))
   } catch (e) { next(e) }
 })

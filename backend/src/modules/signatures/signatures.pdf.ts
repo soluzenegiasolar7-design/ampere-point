@@ -152,6 +152,7 @@ export interface StampInfo {
   code: string
   signaturePng: Uint8Array
   selfie: Uint8Array
+  location: { latitude: number; longitude: number; accuracy: number | null; address: string | null }
 }
 
 const isJpeg = (b: Uint8Array) => b[0] === 0xff && b[1] === 0xd8
@@ -199,6 +200,8 @@ export async function stampSignedPdf(original: Uint8Array, s: StampInfo): Promis
     ['CPF', s.cpf || '—'],
     ['Unidade', s.unit || '—'],
     ['Data e hora', `${when} (horário de Brasília)`],
+    ['Local da assinatura', s.location.address || 'Endereço não identificado pelo mapa'],
+    ['Coordenadas (GPS do celular)', `${s.location.latitude.toFixed(6)}, ${s.location.longitude.toFixed(6)}${s.location.accuracy != null ? ` (precisão de ${Math.round(s.location.accuracy)} m)` : ''}`],
     ['Endereço IP', s.ip || '—'],
     ['Aparelho', s.userAgent || '—'],
     ['Código de verificação', s.code],
@@ -211,7 +214,7 @@ export async function stampSignedPdf(original: Uint8Array, s: StampInfo): Promis
   }
   y -= 8
   const decl = 'O(a) colaborador(a) identificado(a) acima declara que conferiu este documento e o assinou eletronicamente, ' +
-    'com seu acesso pessoal ao Ampere Point e confirmação por selfie no momento da assinatura (assinatura eletrônica, Lei nº 14.063/2020). ' +
+    'com seu acesso pessoal ao Ampere Point, confirmação por selfie e registro da localização do celular no momento da assinatura (assinatura eletrônica, Lei nº 14.063/2020). ' +
     'O hash SHA-256 identifica o documento apresentado ao colaborador, e o código de verificação permite confirmar esta assinatura no Ampere Point.'
   for (const line of wrap(font, decl, 9, 595.28 - 2 * M)) { t(line, M, 9, font, MUTED); y -= 12 }
 

@@ -86,6 +86,26 @@ function cleanMask(mask: Uint8Array, w: number, h: number) {
   }
 }
 
+// Padrão repetitivo ao longo da faixa (vários blocos de tinta do mesmo tamanho com
+// espaços iguais entre eles) é espiral/picote, não assinatura — assinatura tem poucos
+// blocos e de tamanhos diferentes.
+function periodic(cross: Uint32Array, lo: number, hi: number) {
+  const runs: number[] = [], gaps: number[] = []
+  let i = lo
+  while (i <= hi) {
+    let j = i
+    if (cross[i] > 0) { while (j <= hi && cross[j] > 0) j++; runs.push(j - i) }
+    else { while (j <= hi && cross[j] === 0) j++; if (j - i >= 2) gaps.push(j - i) }
+    i = j
+  }
+  if (runs.length < 7 || gaps.length < 6) return false
+  const cv = (a: number[]) => {
+    const m = a.reduce((x, y) => x + y, 0) / a.length
+    return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length) / (m || 1)
+  }
+  return cv(runs) < 0.45 && cv(gaps) < 0.5
+}
+
 // divide em faixas pela projeção num eixo (linhas = assinaturas empilhadas; colunas = lado a lado)
 function bands(mask: Uint8Array, w: number, h: number, horizontal: boolean): Box[] {
   const len = horizontal ? h : w, other = horizontal ? w : h
@@ -125,6 +145,7 @@ function bands(mask: Uint8Array, w: number, h: number, horizontal: boolean): Box
     if (bw < w * 0.1 || bh < 6) continue                // pequeno demais
     if (bh > h * 0.5 && bw > w * 0.8) continue          // página inteira / sombra grande
     if (density < 0.008 || density > 0.4) continue      // vazio ou mancha sólida
+    if (periodic(cross, lo, hi)) continue               // espiral de caderno, picote, serrilhado
     boxes.push(box)
   }
   return boxes
