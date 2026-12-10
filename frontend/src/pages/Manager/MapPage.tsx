@@ -121,6 +121,8 @@ export default function MapPage() {
 
   const [employees, setEmployees] = useState<any[]>([])
   const [inactiveEmployees, setInactiveEmployees] = useState<any[]>([])
+  // gestores/admins ativos: ficam fora do mapa e das contagens, mas precisam aparecer para editar
+  const [managers, setManagers] = useState<any[]>([])
   const [workDays, setWorkDays] = useState<any[]>([])
   const [allPunches, setAllPunches] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
@@ -199,7 +201,8 @@ export default function MapPage() {
         api.get('/api/time-entries/all/today'),
       ])
       setEmployees(u.data.filter((x: any) => x.role === 'EMPLOYEE'))
-      setInactiveEmployees(all.data.filter((x: any) => x.role === 'EMPLOYEE' && !x.isActive))
+      setManagers(u.data.filter((x: any) => x.role !== 'EMPLOYEE'))
+      setInactiveEmployees(all.data.filter((x: any) => !x.isActive))
       setWorkDays(w.data)
       setAllPunches(p.data)
 
@@ -731,6 +734,27 @@ export default function MapPage() {
                 </div>
               ))}
 
+              {managers.length > 0 && (
+                <>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-3 mb-1 px-1">Gestores ({managers.length})</p>
+                  {managers.map(emp => (
+                    <div key={emp.id} className={clsx('rounded-xl border p-3 cursor-pointer transition-colors',
+                      editEmp?.id === emp.id ? 'bg-orange-50 border-orange-200' : 'bg-slate-50 border-slate-300 hover:border-slate-300'
+                    )} onClick={() => openEditEmp(emp)}>
+                      <div className="flex items-center justify-between mb-0.5">
+                        <p className="font-semibold text-slate-900 text-sm truncate">{emp.name}</p>
+                        <Edit2 size={13} className="text-slate-500 shrink-0 ml-2" />
+                      </div>
+                      <p className="text-xs text-slate-500 truncate">{emp.email}</p>
+                      <div className="flex items-center gap-2 mt-2">
+                        {emp.unit && <Badge variant="default">{emp.unit}</Badge>}
+                        <Badge variant="warning">{emp.role === 'ADMIN' ? 'Admin' : 'Gestor'}</Badge>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
+
               {inactiveEmployees.length > 0 && (
                 <div className="mt-2">
                   <button onClick={() => setShowInactive(v => !v)}
@@ -740,7 +764,7 @@ export default function MapPage() {
                   {showInactive && inactiveEmployees.map(emp => (
                     <div key={emp.id} className="bg-white border border-slate-200 rounded-xl p-3 mb-2 opacity-60">
                       <p className="text-sm text-slate-500 font-medium">{emp.name}</p>
-                      <p className="text-xs text-slate-600 truncate mb-2">{emp.email}</p>
+                      <p className="text-xs text-slate-600 truncate mb-2">{emp.email}{emp.role !== 'EMPLOYEE' ? ` · ${emp.role === 'ADMIN' ? 'Admin' : 'Gestor'}` : ''}</p>
                       <Button size="sm" variant="ghost" onClick={() => reactivateEmp(emp)}>
                         <UserCheck size={13} /> Reativar
                       </Button>
