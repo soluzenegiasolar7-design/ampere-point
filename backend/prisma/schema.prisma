@@ -336,3 +336,46 @@ model ActivityLog {
   @@index([targetUserId, createdAt])
   @@map("activity_logs")
 }
+
+enum SignedDocKind {
+  HOLERITE
+  ESPELHO_PONTO
+}
+
+// Assinatura cadastrada pelo funcionário (escolhida entre as 3 da foto do papel)
+model UserSignature {
+  id          String   @id @default(uuid())
+  userId      String
+  imageData   Bytes
+  sourcePhoto Bytes
+  candidates  Int
+  chosenIndex Int
+  autoChosen  Boolean
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@index([userId, isActive])
+  @@map("user_signatures")
+}
+
+// Holerite / espelho de ponto assinado no mês, autorizado por selfie
+model SignedDocument {
+  id           String        @id @default(uuid())
+  userId       String
+  kind         SignedDocKind
+  month        Int
+  year         Int
+  payslipId    String?
+  signatureId  String
+  selfieData   Bytes
+  signedPdf    Bytes
+  documentHash String
+  code         String        @unique
+  ip           String?
+  userAgent    String?
+  signedAt     DateTime      @default(now())
+
+  @@unique([userId, kind, month, year])
+  @@index([year, month])
+  @@map("signed_documents")
+}
