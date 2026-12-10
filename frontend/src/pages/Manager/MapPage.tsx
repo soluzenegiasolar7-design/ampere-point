@@ -116,6 +116,8 @@ async function snapToRoads(points: [number, number][]): Promise<[number, number]
 
 export default function MapPage() {
   const { user, logout } = useAuthStore()
+  // gestor com unidade só vê e cadastra a própria unidade (o servidor também garante isso)
+  const myUnit = user?.role === 'MANAGER' ? user.unit : undefined
   const { userLocations } = useLocationStore()
   const [tab, setTab] = useState<Tab>('dashboard')
 
@@ -139,7 +141,7 @@ export default function MapPage() {
   const [editEmp, setEditEmp] = useState<any>(null)
   const [showForm, setShowForm] = useState(false)
   const [showInactive, setShowInactive] = useState(false)
-  const [empForm, setEmpForm] = useState({ name: '', email: '', password: '', role: 'EMPLOYEE', unit: 'Natal', phone: '', cpf: '', pis: '' })
+  const [empForm, setEmpForm] = useState({ name: '', email: '', password: '', role: 'EMPLOYEE', unit: myUnit || 'Natal', phone: '', cpf: '', pis: '' })
   const [editForm, setEditForm] = useState({ name: '', email: '', role: 'EMPLOYEE', unit: 'Natal', phone: '', cpf: '', pis: '', password: '' })
   const [formLoading, setFormLoading] = useState(false)
   const [formMsg, setFormMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
@@ -310,7 +312,7 @@ export default function MapPage() {
         phone: empForm.phone || undefined, cpf: empForm.cpf || undefined, pis: empForm.pis || undefined,
       })
       setFormMsg({ type: 'ok', text: `${empForm.name} cadastrado com sucesso!` })
-      setEmpForm({ name: '', email: '', password: '', role: 'EMPLOYEE', unit: 'Natal', phone: '', cpf: '', pis: '' })
+      setEmpForm({ name: '', email: '', password: '', role: 'EMPLOYEE', unit: myUnit || 'Natal', phone: '', cpf: '', pis: '' })
       loadData()
     } catch (err: any) {
       setFormMsg({ type: 'err', text: err.response?.data?.error || err.response?.data?.message || 'Erro ao cadastrar' })
@@ -600,7 +602,7 @@ export default function MapPage() {
             <div className={clsx('bg-white overflow-hidden shrink-0 transition-all duration-200', sidebarOpen ? 'w-72' : 'w-0')}>
               <div className="p-3 w-72 h-full overflow-y-auto">
                 {/* Unit filter */}
-                <div className="flex gap-1 mb-3">
+                {!myUnit && <div className="flex gap-1 mb-3">
                   {(['all', 'Natal', 'Caruaru'] as UnitFilter[]).map(u => (
                     <button key={u} onClick={() => setUnitFilter(u)}
                       className={clsx('flex-1 text-xs py-1.5 rounded-lg font-medium transition-colors',
@@ -609,7 +611,7 @@ export default function MapPage() {
                       {u === 'all' ? 'Todos' : u}
                     </button>
                   ))}
-                </div>
+                </div>}
 
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 px-1">
                   Hoje ({filteredEmployees.filter(e => getWorkDay(e.id)).length})
@@ -815,8 +817,8 @@ export default function MapPage() {
                     <Input label="E-mail *" type="email" placeholder="joao@ampere.com" value={empForm.email} onChange={e => setEmpForm(f => ({ ...f, email: e.target.value }))} required />
                     <Input label="Senha inicial *" type="password" placeholder="Mínimo 6 caracteres" value={empForm.password} onChange={e => setEmpForm(f => ({ ...f, password: e.target.value }))} required />
                     <div className="grid grid-cols-2 gap-3">
-                      <div><label className={labelCls}>Função</label><select value={empForm.role} onChange={e => setEmpForm(f => ({ ...f, role: e.target.value }))} className={inputCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option><option value="ADMIN">Admin</option></select></div>
-                      <div><label className={labelCls}>Unidade</label><select value={empForm.unit} onChange={e => setEmpForm(f => ({ ...f, unit: e.target.value }))} className={inputCls}><option value="Natal">Natal</option><option value="Caruaru">Caruaru</option></select></div>
+                      <div><label className={labelCls}>Função</label><select value={empForm.role} onChange={e => setEmpForm(f => ({ ...f, role: e.target.value }))} className={inputCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option>{user?.role === 'ADMIN' && <option value="ADMIN">Admin</option>}</select></div>
+                      <div><label className={labelCls}>Unidade</label><select value={empForm.unit} onChange={e => setEmpForm(f => ({ ...f, unit: e.target.value }))} className={inputCls}>{myUnit ? <option value={myUnit}>{myUnit}</option> : <><option value="Natal">Natal</option><option value="Caruaru">Caruaru</option></>}</select></div>
                     </div>
                     <Input label="Telefone" placeholder="(84) 99999-9999" value={empForm.phone} onChange={e => setEmpForm(f => ({ ...f, phone: e.target.value }))} />
                     <div className="grid grid-cols-2 gap-3">
@@ -848,8 +850,8 @@ export default function MapPage() {
                     <Input label="E-mail" value={editForm.email} disabled />
                     <Input label="Nova senha (deixe em branco para manter)" type="password" placeholder="••••••" value={editForm.password} onChange={e => setEditForm(f => ({ ...f, password: e.target.value }))} />
                     <div className="grid grid-cols-2 gap-3">
-                      <div><label className={labelCls}>Função</label><select value={editForm.role} onChange={e => setEditForm(f => ({ ...f, role: e.target.value }))} className={inputCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option><option value="ADMIN">Admin</option></select></div>
-                      <div><label className={labelCls}>Unidade</label><select value={editForm.unit} onChange={e => setEditForm(f => ({ ...f, unit: e.target.value }))} className={inputCls}><option value="Natal">Natal</option><option value="Caruaru">Caruaru</option></select></div>
+                      <div><label className={labelCls}>Função</label><select value={editForm.role} onChange={e => setEditForm(f => ({ ...f, role: e.target.value }))} className={inputCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option>{user?.role === 'ADMIN' && <option value="ADMIN">Admin</option>}</select></div>
+                      <div><label className={labelCls}>Unidade</label><select value={editForm.unit} onChange={e => setEditForm(f => ({ ...f, unit: e.target.value }))} className={inputCls}>{myUnit ? <option value={myUnit}>{myUnit}</option> : <><option value="Natal">Natal</option><option value="Caruaru">Caruaru</option></>}</select></div>
                     </div>
                     <Input label="Telefone" placeholder="(84) 99999-9999" value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} />
                     <div className="grid grid-cols-2 gap-3">

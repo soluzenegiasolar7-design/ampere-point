@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import multer from 'multer'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { getScope, scopeUnit, assertUserInScope, filterRowsByScope, assertOwnerInScope, allowedUserIds } from '../auth/scope'
+import { prisma } from '../../config/database'
 import { activity } from '../activities/activities.service'
 import { uploadPayslip, listMyPayslips, listUserPayslips, downloadPayslip } from './payslips.service'
 
@@ -13,6 +15,7 @@ router.post('/', requireRole('ADMIN', 'MANAGER'), upload.single('file'), async (
     const { userId, month, year } = req.body
     if (!req.file) throw new Error('Arquivo obrigatório')
     if (!userId || !month || !year) throw new Error('userId, month e year são obrigatórios')
+    await assertUserInScope(req, userId)
     const result = await uploadPayslip({
       userId, month: Number(month), year: Number(year),
       fileName: req.file.originalname,
@@ -32,12 +35,14 @@ router.get('/my', async (req: Request, res: Response, next: NextFunction) => {
 
 router.get('/user/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
+    await assertUserInScope(req, req.params.userId as string)
     res.json(await listUserPayslips(req.params.userId as string))
   } catch (e) { next(e) }
 })
 
 router.get('/:id/file', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if ((req as AuthRequest).userRole === 'MANAGER') await assertOwnerInScope(req, () => prisma.payslip.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const payslip = await downloadPayslip(
       req.params.id as string,
       (req as AuthRequest).userId,

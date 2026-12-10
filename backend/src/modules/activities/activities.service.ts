@@ -249,11 +249,15 @@ export const activity = {
 
 export async function listActivities(f: {
   userId?: string; category?: string; from?: string; to?: string; cursor?: string; limit?: number
+  scopeIds?: string[] // gestor: só atividades sobre pessoas da unidade (ou feitas por elas, sem alvo)
 }) {
   const limit = Math.min(200, Math.max(1, f.limit ?? 50))
   const where: any = {
     ...(f.userId ? { OR: [{ actorId: f.userId }, { targetUserId: f.userId }] } : {}),
     ...(f.category ? { category: f.category } : {}),
+  }
+  if (f.scopeIds) {
+    where.AND = [{ OR: [{ targetUserId: { in: f.scopeIds } }, { targetUserId: null, actorId: { in: f.scopeIds } }] }]
   }
   if (f.from || f.to) {
     where.createdAt = {

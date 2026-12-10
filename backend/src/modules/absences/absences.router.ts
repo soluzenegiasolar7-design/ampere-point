@@ -2,6 +2,8 @@ import { Router, Request, Response, NextFunction } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { getScope, scopeUnit, assertUserInScope, filterRowsByScope, assertOwnerInScope, allowedUserIds } from '../auth/scope'
+import { prisma } from '../../config/database'
 import { activity } from '../activities/activities.service'
 import { AppError } from '../../shared/errors/AppError'
 import { createAbsence, listMyAbsences, listAllAbsences, listUserAbsences, reviewAbsence, getAbsenceAttachment } from './absences.service'
@@ -35,6 +37,7 @@ router.post('/', upload.single('attachment'), async (req: Request, res: Response
     if (req.file && !ALLOWED_MIME.includes(req.file.mimetype) && !MIME_BY_EXT[fileExt]) {
       throw new AppError('Formato não aceito. Envie foto (JPG, PNG, HEIC) ou PDF', 400)
     }
+    if (targetUserId !== auth.userId) await assertUserInScope(req, targetUserId)
     const created = await createAbsence({
       userId: targetUserId,
       date: new Date(data.date),
@@ -56,6 +59,7 @@ router.get('/my', async (req: Request, res: Response, next: NextFunction) => {
 
 router.get('/:id/attachment', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if ((req as AuthRequest).userRole === 'MANAGER') await assertOwnerInScope(req, () => prisma.absence.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const auth = req as AuthRequest
     const file = await getAbsenceAttachment(req.params.id as string, auth.userId, auth.userRole)
     const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
@@ -67,12 +71,13 @@ router.get('/:id/attachment', async (req: Request, res: Response, next: NextFunc
 
 router.get('/', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await listAllAbsences(req.query.status as string | undefined))
+    res.json(await filterRowsByScope(req, await listAllAbsences(req.query.status as string | undefined)))
   } catch (e) { next(e) }
 })
 
 router.get('/user/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
+    await assertUserInScope(req, req.params.userId as string)
     res.json(await listUserAbsences(req.params.userId as string))
   } catch (e) { next(e) }
 })
@@ -83,6 +88,7 @@ router.patch('/:id/review', requireRole('ADMIN', 'MANAGER'), async (req: Request
       status: z.enum(['APPROVED', 'REJECTED']),
       reviewNote: z.string().optional(),
     }).parse(req.body)
+    await assertOwnerInScope(req, () => prisma.absence.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const result = await reviewAbsence(req.params.id as string, (req as AuthRequest).userId, status as any, reviewNote)
     await activity.absenceReviewed((req as AuthRequest).userId, req.params.id as string)
     res.json(result)

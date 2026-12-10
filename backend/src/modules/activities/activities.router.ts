@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { requireAuth, requireRole } from '../auth/auth.middleware'
+import { getScope, scopeUnit, assertUserInScope, filterRowsByScope, assertOwnerInScope, allowedUserIds } from '../auth/scope'
+import { AppError } from '../../shared/errors/AppError'
 import { listActivities } from './activities.service'
 
 const router = Router()
@@ -18,7 +20,9 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
       cursor: z.string().optional(),
       limit: z.coerce.number().int().min(1).max(200).optional(),
     }).parse(req.query)
-    res.json(await listActivities(q))
+    if (q.userId) await assertUserInScope(req, q.userId)
+    const ids = await allowedUserIds(req)
+    res.json(await listActivities({ ...q, scopeIds: ids ? [...ids] : undefined }))
   } catch (e) { next(e) }
 })
 

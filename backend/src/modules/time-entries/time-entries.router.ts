@@ -2,10 +2,11 @@ import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { punch, listTodayEntries, listAllTodayEntries, listAllEntriesByDate, listEntriesByDate, listEntriesByRange, nextPunchType, recalcRange, deleteEntry, updateEntryTimestamp } from './time-entries.service'
 import { requireAuth, requireAuthPhoto, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { getScope, scopeUnit, assertUserInScope, filterRowsByScope, assertOwnerInScope, allowedUserIds } from '../auth/scope'
 import { activity } from '../activities/activities.service'
 import { restStatus } from './rest-rule'
 import multer from 'multer'
-import { getIo } from '../../socket/io'
+import { emitTracking } from '../../socket/io'
 import { prisma } from '../../config/database'
 
 // upload.single — mantém o comportamento original que funcionava para selfie
@@ -16,6 +17,7 @@ const router = Router()
 // rotas de foto ficam ANTES do requireAuth — img tags não enviam Authorization header
 router.get('/photo/:id', requireAuthPhoto, async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if ((req as AuthRequest).userRole === 'MANAGER') await assertOwnerInScope(req, () => prisma.timeEntry.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const entry = await prisma.timeEntry.findUnique({
       where: { id: req.params.id as string },
       select: { photoData: true },
@@ -29,6 +31,7 @@ router.get('/photo/:id', requireAuthPhoto, async (req: Request, res: Response, n
 
 router.get('/odometer-photo/:id', requireAuthPhoto, async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if ((req as AuthRequest).userRole === 'MANAGER') await assertOwnerInScope(req, () => prisma.timeEntry.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const entry = await prisma.timeEntry.findUnique({
       where: { id: req.params.id as string },
       select: { odometerPhotoData: true },
@@ -59,17 +62,14 @@ router.post('/', upload.single('photo'), async (req: Request, res: Response, nex
     const entry = await punch(userId, { ...data, ipAddress: req.ip, photoData: req.file?.buffer })
     if (!req.file?.buffer) console.warn(`[punch] ponto ${entry.id} (${data.type}) chegou SEM selfie — user ${userId}`)
 
-    const io = getIo()
-    if (io) {
-      io.to('tracking:room').emit('gps:user_location', {
-        userId,
-        latitude:  data.latitude,
-        longitude: data.longitude,
-        accuracy:  data.accuracy,
-        timestamp: new Date(),
-      })
-      io.to('tracking:room').emit('punch:new', { userId, type: data.type })
-    }
+    emitTracking(userId, 'gps:user_location', {
+      userId,
+      latitude:  data.latitude,
+      longitude: data.longitude,
+      accuracy:  data.accuracy,
+      timestamp: new Date(),
+    })
+    emitTracking(userId, 'punch:new', { userId, type: data.type })
 
     res.status(201).json(entry)
   } catch (e) { next(e) }
@@ -115,16 +115,16 @@ router.get('/next', async (req: Request, res: Response, next: NextFunction) => {
   } catch (e) { next(e) }
 })
 
-router.get('/all/today', requireRole('ADMIN', 'MANAGER'), async (_req: Request, res: Response, next: NextFunction) => {
+router.get('/all/today', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await listAllTodayEntries())
+    res.json(await filterRowsByScope(req, await listAllTodayEntries()))
   } catch (e) { next(e) }
 })
 
 router.get('/all', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const date = String(Array.isArray(req.query.date) ? req.query.date[0] : (req.query.date || new Date().toISOString()))
-    const entries = await listAllEntriesByDate(date)
+    const entries = await filterRowsByScope(req, await listAllEntriesByDate(date))
     res.json(entries.map((e: any) => ({ ...e, photoData: undefined, odometerPhotoData: undefined })))
   } catch (e) { next(e) }
 })
@@ -132,6 +132,7 @@ router.get('/all', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Re
 router.get('/user/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const uid      = req.params.userId as string
+    await assertUserInScope(req, uid)
     const dateFrom = String(Array.isArray(req.query.dateFrom) ? req.query.dateFrom[0] : (req.query.dateFrom || ''))
     const dateTo   = String(Array.isArray(req.query.dateTo)   ? req.query.dateTo[0]   : (req.query.dateTo   || ''))
     const date     = String(Array.isArray(req.query.date)     ? req.query.date[0]     : (req.query.date     || ''))
@@ -146,6 +147,7 @@ router.get('/user/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request
 router.delete('/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const before = await prisma.timeEntry.findUnique({ where: { id: req.params.id as string }, select: { id: true, userId: true, type: true, timestamp: true } })
+    await assertUserInScope(req, before?.userId)
     const result = await deleteEntry(req.params.id as string)
     if (before) await activity.punchDeleted((req as AuthRequest).userId, before)
     res.json(result)
@@ -156,6 +158,7 @@ router.patch('/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: 
   try {
     const { timestamp } = z.object({ timestamp: z.string() }).parse(req.body)
     const before = await prisma.timeEntry.findUnique({ where: { id: req.params.id as string }, select: { id: true, userId: true, type: true, timestamp: true } })
+    await assertUserInScope(req, before?.userId)
     const updated = await updateEntryTimestamp(req.params.id as string, timestamp)
     if (before) await activity.punchCorrected((req as AuthRequest).userId, before, updated.timestamp)
     res.json(updated)

@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { prisma } from '../../config/database'
 import { requireAuth, requireAuthPhoto, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { getScope, scopeUnit, assertUserInScope, filterRowsByScope, assertOwnerInScope, allowedUserIds } from '../auth/scope'
 import { brtTodayRange } from '../time-entries/time-entries.service'
 import multer from 'multer'
 
@@ -25,6 +26,7 @@ function resolvePhase(value: unknown): Phase {
 // a fase vai no path, nunca em query string, pra não colidir com ?token= do photoUrl()
 async function sendOdometerPhoto(req: Request, res: Response, next: NextFunction, phase: Phase) {
   try {
+    if ((req as AuthRequest).userRole === 'MANAGER') await assertOwnerInScope(req, () => prisma.workDay.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const field = PHASE_FIELDS[phase].photoData
     const wd = await prisma.workDay.findUnique({
       where: { id: req.params.id as string },
@@ -51,9 +53,9 @@ const fmtMin = (mins: number) => `${Math.floor(mins / 60)}h${String(mins % 60).p
 const esc = (v: string) => `"${String(v).replace(/"/g, '""')}"`
 const CSV_HEADER = 'Nome,Unidade,Data,Status,KM Percorrido,KM Tacômetro,Tempo Trabalhado,Horas Extras,Entrada,Saída Almoço,Retorno Almoço,Saída'
 
-async function buildCsvRows(dateStart: Date, dateEnd: Date) {
+async function buildCsvRows(dateStart: Date, dateEnd: Date, unit?: string) {
   const days = await prisma.workDay.findMany({
-    where: { date: { gte: dateStart, lte: dateEnd } },
+    where: { date: { gte: dateStart, lte: dateEnd }, ...(unit ? { user: { unit } } : {}) },
     include: { user: { select: { id: true, name: true, unit: true } } },
     orderBy: [{ user: { name: 'asc' } }, { date: 'asc' }],
   })
@@ -102,7 +104,7 @@ router.get('/export', requireRole('ADMIN', 'MANAGER'), async (req: Request, res:
     const dateStart = new Date(y, m - 1, d, 0, 0, 0, 0)
     const dateEnd   = new Date(y, m - 1, d, 23, 59, 59, 999)
 
-    const rows = await buildCsvRows(dateStart, dateEnd)
+    const rows = await buildCsvRows(dateStart, dateEnd, await scopeUnit(req))
     const csv = '﻿' + [CSV_HEADER, ...rows].join('\r\n')
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
     res.setHeader('Content-Disposition', `attachment; filename="ponto-${dateStr}.csv"`)
@@ -118,7 +120,7 @@ router.get('/export-monthly', requireRole('ADMIN', 'MANAGER'), async (req: Reque
     const dateStart = new Date(y, m - 1, 1, 0, 0, 0, 0)
     const dateEnd   = new Date(y, m, 0, 23, 59, 59, 999) // último dia do mês
 
-    const rows = await buildCsvRows(dateStart, dateEnd)
+    const rows = await buildCsvRows(dateStart, dateEnd, await scopeUnit(req))
     const csv = '﻿' + [CSV_HEADER, ...rows].join('\r\n')
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
     res.setHeader('Content-Disposition', `attachment; filename="ponto-${monthStr}.csv"`)
@@ -129,6 +131,7 @@ router.get('/export-monthly', requireRole('ADMIN', 'MANAGER'), async (req: Reque
 router.get('/user/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.params.userId as string
+    await assertUserInScope(req, userId)
     const dateStr = String(req.query.date || new Date().toISOString().slice(0, 10))
     const [y, m, d] = dateStr.split('-').map(Number)
     const dateOnly = new Date(y, m - 1, d, 0, 0, 0, 0)
@@ -144,7 +147,7 @@ router.get('/user/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request
   } catch (e) { next(e) }
 })
 
-router.get('/today', requireRole('ADMIN', 'MANAGER'), async (_req: Request, res: Response, next: NextFunction) => {
+router.get('/today', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { dateKey: dateOnly } = brtTodayRange()
     const days = await prisma.workDay.findMany({
@@ -156,7 +159,7 @@ router.get('/today', requireRole('ADMIN', 'MANAGER'), async (_req: Request, res:
         user: { select: { id: true, name: true, unit: true } },
       },
     })
-    res.json(days)
+    res.json(await filterRowsByScope(req, days))
   } catch (e) { next(e) }
 })
 
@@ -221,6 +224,7 @@ router.patch('/today/odometer', upload.single('odometerPhoto'), async (req: Requ
 router.get('/summary/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const uid      = req.params.userId as string
+    await assertUserInScope(req, uid)
     const dateFrom = String(Array.isArray(req.query.dateFrom) ? req.query.dateFrom[0] : (req.query.dateFrom || ''))
     const dateTo   = String(Array.isArray(req.query.dateTo)   ? req.query.dateTo[0]   : (req.query.dateTo   || ''))
     if (!dateFrom || !dateTo) { res.status(400).json({ error: 'dateFrom e dateTo obrigatórios' }); return }

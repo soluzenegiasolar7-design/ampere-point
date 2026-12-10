@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { getScope, scopeUnit, assertUserInScope, filterRowsByScope, assertOwnerInScope, allowedUserIds } from '../auth/scope'
+import { prisma } from '../../config/database'
 import { activity } from '../activities/activities.service'
 import { createAdjustment, listMyAdjustments, listAllAdjustments, reviewAdjustment } from './time-adjustments.service'
 import { AppError } from '../../shared/errors/AppError'
@@ -42,7 +44,7 @@ router.get('/my', async (req: Request, res: Response, next: NextFunction) => {
 
 router.get('/', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await listAllAdjustments(req.query.status as string | undefined))
+    res.json(await filterRowsByScope(req, await listAllAdjustments(req.query.status as string | undefined)))
   } catch (e) { next(e) }
 })
 
@@ -52,6 +54,7 @@ router.patch('/:id/review', requireRole('ADMIN', 'MANAGER'), async (req: Request
       status: z.enum(['APPROVED', 'REJECTED']),
       reviewNote: z.string().optional(),
     }).parse(req.body)
+    await assertOwnerInScope(req, () => prisma.timeAdjustment.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const result = await reviewAdjustment(req.params.id as string, (req as AuthRequest).userId, status as any, reviewNote)
     await activity.adjustmentReviewed((req as AuthRequest).userId, req.params.id as string)
     res.json(result)

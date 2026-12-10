@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { getScope, scopeUnit, assertUserInScope, filterRowsByScope, assertOwnerInScope, allowedUserIds } from '../auth/scope'
 import { activity } from '../activities/activities.service'
 import { prisma } from '../../config/database'
 import {
@@ -18,13 +19,15 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
       status: z.enum(['OPEN', 'CLOSED']).optional(),
       userId: z.string().optional(),
     }).parse(req.query)
-    res.json(await listAudits({ status, userId }))
+    if (userId) await assertUserInScope(req, userId)
+    res.json(await filterRowsByScope(req, await listAudits({ status, userId })))
   } catch (e) { next(e) }
 })
 
 router.post('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const data = z.object({ userId: z.string().min(1), periodStart: dateKey, periodEnd: dateKey }).parse(req.body)
+    await assertUserInScope(req, data.userId)
     const opened = await openAudit({ ...data, openedBy: (req as AuthRequest).userId })
     await activity.audit((req as AuthRequest).userId, 'AUDITORIA_ABERTA', opened, ` (${opened.findings.length} item(ns) apontado(s))`)
     res.status(201).json(opened)
@@ -33,12 +36,14 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
 
 router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    await assertOwnerInScope(req, () => prisma.punchAudit.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     res.json(await getAudit(req.params.id as string))
   } catch (e) { next(e) }
 })
 
 router.post('/:id/reanalyze', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    await assertOwnerInScope(req, () => prisma.punchAudit.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const result = await reanalyzeAudit(req.params.id as string)
     await activity.audit((req as AuthRequest).userId, 'AUDITORIA_REANALISADA', result)
     res.json(result)
@@ -47,6 +52,7 @@ router.post('/:id/reanalyze', async (req: Request, res: Response, next: NextFunc
 
 router.patch('/:id/findings/:findingId', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    await assertOwnerInScope(req, () => prisma.punchAudit.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const { status, note } = z.object({
       status: z.enum(['PENDING', 'JUSTIFIED', 'IRREGULAR']),
       note: z.string().max(1000).optional(),
@@ -60,6 +66,7 @@ router.patch('/:id/findings/:findingId', async (req: Request, res: Response, nex
 
 router.post('/:id/close', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    await assertOwnerInScope(req, () => prisma.punchAudit.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const { conclusion } = z.object({
       conclusion: z.string().trim().min(10, 'Escreva um parecer com pelo menos 10 caracteres').max(4000),
     }).parse(req.body)
@@ -71,6 +78,7 @@ router.post('/:id/close', async (req: Request, res: Response, next: NextFunction
 
 router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    await assertOwnerInScope(req, () => prisma.punchAudit.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const before = await prisma.punchAudit.findUnique({ where: { id: req.params.id as string } })
     const result = await deleteAudit(req.params.id as string)
     if (before) await activity.audit((req as AuthRequest).userId, 'AUDITORIA_EXCLUIDA', before)

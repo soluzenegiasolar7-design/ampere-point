@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useAuthStore } from '../../stores/auth.store'
 import { Trash2, Plus, Info } from 'lucide-react'
 import { api } from '../../services/api'
 import { Button } from '../../components/ui/Button'
@@ -36,7 +37,9 @@ export default function HolidaysPanel() {
   const [date, setDate] = useState('')
   const [name, setName] = useState('')
   const [type, setType] = useState<'FERIADO' | 'FACULTATIVO'>('FERIADO')
-  const [unit, setUnit] = useState('')
+  const me = useAuthStore(s => s.user)
+  const myUnit = me?.role === 'MANAGER' ? me.unit : undefined
+  const [unit, setUnit] = useState(myUnit ?? '')
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -105,8 +108,12 @@ export default function HolidaysPanel() {
           <div>
             <label className={labelCls}>Vale para</label>
             <select value={unit} onChange={e => setUnit(e.target.value)} className={inputCls}>
-              <option value="">Todas as unidades</option>
-              {UNITS.map(u => <option key={u} value={u}>Só {u}</option>)}
+              {myUnit
+                ? <option value={myUnit}>Só {myUnit}</option>
+                : <>
+                    <option value="">Todas as unidades</option>
+                    {UNITS.map(u => <option key={u} value={u}>Só {u}</option>)}
+                  </>}
             </select>
           </div>
         </div>

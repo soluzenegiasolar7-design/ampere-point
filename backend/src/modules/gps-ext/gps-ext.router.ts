@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express'
 import { createLog } from '../gps-logs/gps-logs.service'
 import { prisma } from '../../config/database'
-import { getIo } from '../../socket/io'
+import { emitTracking } from '../../socket/io'
 
 const router = Router()
 
@@ -33,16 +33,13 @@ router.post('/:userId', async (req: Request, res: Response) => {
     speed: vel ? Number(vel) * 3.6 : undefined,
   })
 
-  const io = getIo()
-  if (io) {
-    io.to('tracking:room').emit('gps:user_location', {
-      userId,
-      latitude: Number(lat),
-      longitude: Number(lon),
-      accuracy: acc ? Number(acc) : undefined,
-      timestamp: new Date(),
-    })
-  }
+  emitTracking(userId, 'gps:user_location', {
+    userId,
+    latitude: Number(lat),
+    longitude: Number(lon),
+    accuracy: acc ? Number(acc) : undefined,
+    timestamp: new Date(),
+  })
 
   return res.json([])
 })

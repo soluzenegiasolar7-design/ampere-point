@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
 import { getTrailByDate, getTrailByRange, getTodayTrail, savePoints } from './gps-logs.service'
 import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
+import { getScope, scopeUnit, assertUserInScope, filterRowsByScope, assertOwnerInScope, allowedUserIds } from '../auth/scope'
 
 const router = Router()
 router.use(requireAuth)
@@ -41,6 +42,7 @@ router.get('/trail/today', async (req: Request, res: Response, next: NextFunctio
 router.get('/trail/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const uid      = req.params.userId as string
+    await assertUserInScope(req, uid)
     const dateFrom = String(Array.isArray(req.query.dateFrom) ? req.query.dateFrom[0] : (req.query.dateFrom || ''))
     const dateTo   = String(Array.isArray(req.query.dateTo)   ? req.query.dateTo[0]   : (req.query.dateTo   || ''))
     const dateStr  = String(Array.isArray(req.query.date)     ? req.query.date[0]     : (req.query.date     || ''))
