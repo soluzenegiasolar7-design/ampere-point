@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { api } from '../services/api'
+import { getToken, setToken, clearToken } from '../services/session'
 
 interface User {
   id: string
@@ -20,17 +21,17 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
-  token: localStorage.getItem('ap_token'),
+  token: getToken(),
   loading: false,
 
   login: async (email, password) => {
     const { data } = await api.post('/api/auth/login', { email, password })
-    localStorage.setItem('ap_token', data.token)
+    setToken(data.token)
     set({ token: data.token, user: data.user })
   },
 
   logout: () => {
-    localStorage.removeItem('ap_token')
+    clearToken()
     set({ token: null, user: null })
   },
 

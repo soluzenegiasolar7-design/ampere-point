@@ -310,7 +310,7 @@ export default function MapPage() {
       setEmpForm({ name: '', email: '', password: '', role: 'EMPLOYEE', unit: 'Natal', phone: '', cpf: '', pis: '' })
       loadData()
     } catch (err: any) {
-      setFormMsg({ type: 'err', text: err.response?.data?.message || 'Erro ao cadastrar' })
+      setFormMsg({ type: 'err', text: err.response?.data?.error || err.response?.data?.message || 'Erro ao cadastrar' })
     } finally { setFormLoading(false) }
   }
 

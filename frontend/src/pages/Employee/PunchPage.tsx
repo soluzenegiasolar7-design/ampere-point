@@ -383,7 +383,7 @@ export default function PunchPage() {
       setStep('idle')
       await loadData()
     } catch (e: any) {
-      showToast('error', e.response?.data?.message || 'Erro ao salvar quilometragem')
+      showToast('error', e.response?.data?.error || e.response?.data?.message || 'Erro ao salvar quilometragem')
     } finally {
       setOdoLoading(false)
     }

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import { useLocationStore } from '../stores/location.store'
+import { getToken } from '../services/session'
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:3002'
 let socketInstance: Socket | null = null
@@ -13,7 +14,7 @@ export function useSocket(_role?: string) {
 
   useEffect(() => {
     if (initialized.current) return
-    const token = localStorage.getItem('ap_token')
+    const token = getToken()
     if (!token) return
     initialized.current = true
 
