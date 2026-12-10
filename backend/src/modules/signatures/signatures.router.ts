@@ -8,6 +8,7 @@ import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
 import {
   getActiveSignature, saveSignature, listMyDocuments, getOriginalPdf, signDocument, teamStatus, verifyCode, docLabel,
+  yearStatus, yearPdf, KIND_LABEL,
 } from './signatures.service'
 
 const router = Router()
@@ -75,6 +76,20 @@ router.get('/documents/:id/selfie', requireAuthPhoto, async (req: Request, res: 
   } catch (e) { next(e) }
 })
 
+router.get('/user/:userId/year/:year/:kind/pdf', requireAuthPhoto, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!isManager(req)) throw new AppError('Acesso negado', 403)
+    const { kind, year } = z.object({ kind: z.enum(['HOLERITE', 'ESPELHO_PONTO']), year: z.coerce.number().int().min(2020).max(2100) }).parse(req.params)
+    await assertUserInScope(req, req.params.userId as string)
+    const u = await prisma.user.findUnique({ where: { id: req.params.userId as string }, select: { name: true } })
+    if (!u) throw new AppError('Funcionário não encontrado', 404)
+    const r = await yearPdf(req.params.userId as string, year, kind as SignedDocKind)
+    res.setHeader('X-Signed-Count', String(r.signedCount))
+    res.setHeader('X-Unsigned-Count', String(r.unsignedCount))
+    sendPdf(res, r.bytes, `${KIND_LABEL[kind as SignedDocKind]} ${year} - ${u.name}.pdf`)
+  } catch (e) { next(e) }
+})
+
 router.get('/user/:userId/signature/:which', requireAuthPhoto, async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!isManager(req)) throw new AppError('Acesso negado', 403)
@@ -122,6 +137,17 @@ router.post('/my/documents/:kind/:year/:month/sign', upload.single('selfie'), as
       ip: fwd || req.ip || null,
       userAgent: req.headers['user-agent'] ?? null,
     }))
+  } catch (e) { next(e) }
+})
+
+// ── gestor: visão do ano inteiro, mês a mês
+router.get('/year', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { year, kind } = z.object({
+      year: z.coerce.number().int().min(2020).max(2100),
+      kind: z.enum(['HOLERITE', 'ESPELHO_PONTO']).default('ESPELHO_PONTO'),
+    }).parse(req.query)
+    res.json(await yearStatus(year, kind as SignedDocKind, await scopeUnit(req)))
   } catch (e) { next(e) }
 })
 

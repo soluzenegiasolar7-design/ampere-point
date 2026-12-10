@@ -204,3 +204,50 @@ export async function verifyCode(code: string) {
   const u = await prisma.user.findUnique({ where: { id: d.userId }, select: { name: true } })
   return { valid: true, document: docLabel(d.kind, d.month, d.year), name: u?.name ?? null, signedAt: d.signedAt, documentHash: d.documentHash }
 }
+
+// ───────────── Visão anual ─────────────
+
+export async function yearStatus(year: number, kind: SignedDocKind, unit?: string) {
+  const byMonth = await Promise.all(Array.from({ length: 12 }, (_, i) => teamStatus(year, i + 1, unit)))
+  return byMonth[0].map(u => ({
+    userId: u.userId, name: u.name, unit: u.unit, hasSignature: !!u.signature,
+    months: byMonth.map((rows, i) => {
+      const r = rows.find(x => x.userId === u.userId)!
+      const s = kind === 'ESPELHO_PONTO' ? r.espelho : r.holerite
+      return { month: i + 1, status: s.status, doc: s.doc }
+    }),
+  }))
+}
+
+// Junta num PDF só os documentos do ano: a versão assinada quando existe (e está em dia),
+// senão o documento original ainda sem assinatura.
+export async function yearPdf(userId: string, year: number, kind: SignedDocKind) {
+  const { PDFDocument } = await import('pdf-lib')
+  const out = await PDFDocument.create()
+  out.setTitle(`${KIND_LABEL[kind]} ${year}`)
+  let signedCount = 0, unsignedCount = 0
+  for (let m = 1; m <= 12; m++) {
+    const signed = await prisma.signedDocument.findUnique({
+      where: { userId_kind_month_year: { userId, kind, month: m, year } },
+      select: { signedPdf: true, documentHash: true },
+    })
+    let bytes: Uint8Array | null = null
+    let original: Uint8Array | null = null
+    try { original = await getOriginalPdf(userId, kind, year, m) } catch { /* mês sem documento */ }
+    if (signed && (kind === 'ESPELHO_PONTO' || (original && sha256(original) === signed.documentHash))) {
+      bytes = new Uint8Array(signed.signedPdf); signedCount++
+    } else if (original) {
+      bytes = original; unsignedCount++
+    }
+    if (!bytes) continue
+    try {
+      const src = await PDFDocument.load(bytes, { ignoreEncryption: true })
+      const pages = await out.copyPages(src, src.getPageIndices())
+      pages.forEach(p => out.addPage(p))
+    } catch (e) {
+      console.error(`[signatures] não foi possível incluir ${kind} ${m}/${year}:`, e)
+    }
+  }
+  if (out.getPageCount() === 0) throw new AppError(`Nenhum ${KIND_LABEL[kind].toLowerCase()} disponível em ${year}`, 404)
+  return { bytes: await out.save(), signedCount, unsignedCount }
+}
