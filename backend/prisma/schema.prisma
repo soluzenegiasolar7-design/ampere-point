@@ -38,6 +38,11 @@ enum AbsenceType {
   ABONADA
 }
 
+enum HolidayType {
+  FERIADO
+  FACULTATIVO
+}
+
 enum AuditStatus {
   OPEN
   CLOSED
@@ -296,4 +301,19 @@ model PunchAuditFinding {
 
   @@index([auditId])
   @@map("punch_audit_findings")
+}
+
+// Feriados e pontos facultativos. date é "somente data" (meia-noite UTC).
+// unit null = vale para todas as unidades; "Natal"/"Caruaru" = só aquela.
+model Holiday {
+  id        String      @id @default(uuid())
+  date      DateTime
+  name      String
+  type      HolidayType @default(FERIADO)
+  unit      String?
+  createdBy String?
+  createdAt DateTime    @default(now())
+
+  @@index([date])
+  @@map("holidays")
 }

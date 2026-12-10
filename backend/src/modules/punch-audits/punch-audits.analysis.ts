@@ -1,5 +1,6 @@
 import { AuditSeverity, PunchType } from '@prisma/client'
 import { prisma } from '../../config/database'
+import { holidaysForUser } from '../holidays/holidays.service'
 
 // Regras da análise automática da auditoria de ponto.
 // Datas "somente dia" são tratadas como string 'YYYY-MM-DD'; instantes (TimeEntry.timestamp)
@@ -26,6 +27,8 @@ export type FindingType =
   | 'ALMOCO_LONGO'
   | 'INTERJORNADA'
   | 'HORA_EXTRA_EXCESSIVA'
+  | 'TRABALHO_FERIADO'
+  | 'FACULTATIVO_SEM_PONTO'
 
 const TZ = 'America/Recife'
 const SEQUENCE: PunchType[] = ['ENTRADA', 'SAIDA_ALMOCO', 'RETORNO_ALMOCO', 'SAIDA']
@@ -86,12 +89,13 @@ function dur(min: number) {
   return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, '0')}`
 }
 
-export async function analyzePeriod(userId: string, startKey: string, endKey: string): Promise<AnalyzedFinding[]> {
+// Tudo que a análise e a folha precisam do período, numa leitura só
+async function loadPeriod(userId: string, startKey: string, endKey: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { contractHours: true, hireDate: true, createdAt: true },
+    select: { contractHours: true, hireDate: true, createdAt: true, unit: true },
   })
-  if (!user) return []
+  if (!user) return null
 
   // um dia antes do período, só para medir o descanso entre jornadas do primeiro dia
   const fetchFrom = new Date(`${addDays(startKey, -1)}T00:00:00-03:00`)
@@ -99,13 +103,13 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
   const startDate = dayKeyToDate(startKey)
   const endDate = dayKeyToDate(endKey)
 
-  const [entries, absences, dayOffs, vacations, adjustments] = await Promise.all([
+  const [entries, absences, dayOffs, vacations, adjustments, holidays] = await Promise.all([
     prisma.timeEntry.findMany({
       where: { userId, timestamp: { gte: fetchFrom, lte: fetchTo } },
       select: { id: true, type: true, timestamp: true, latitude: true, longitude: true, accuracy: true, photoUrl: true },
       orderBy: { timestamp: 'asc' },
     }),
-    prisma.absence.findMany({ where: { userId, status: 'APPROVED', date: { gte: startDate, lte: endDate } }, select: { date: true } }),
+    prisma.absence.findMany({ where: { userId, status: 'APPROVED', date: { gte: startDate, lte: endDate } }, select: { date: true, type: true } }),
     prisma.dayOff.findMany({ where: { userId, status: 'APPROVED', date: { gte: startDate, lte: endDate } }, select: { date: true } }),
     prisma.vacation.findMany({
       where: { userId, status: 'APPROVED', startDate: { lte: endDate }, endDate: { gte: startDate } },
@@ -115,6 +119,7 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
       where: { userId, status: 'APPROVED', date: { gte: startDate, lte: endDate } },
       select: { id: true, date: true, punchType: true, requestedTime: true, reason: true },
     }),
+    holidaysForUser(user.unit, startDate, endDate),
   ])
 
   const byDay = new Map<string, typeof entries>()
@@ -124,20 +129,57 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
     byDay.get(k)!.push(e)
   }
 
-  const justifiedDays = new Set<string>()
-  for (const a of absences) justifiedDays.add(calendarDayKey(a.date))
-  for (const d of dayOffs) justifiedDays.add(calendarDayKey(d.date))
+  // motivo aprovado que dispensa o ponto no dia (férias, folga, ausência)
+  const leave = new Map<string, string>()
   for (const v of vacations) {
     const last = calendarDayKey(v.endDate)
-    for (let k = calendarDayKey(v.startDate); k <= last; k = addDays(k, 1)) justifiedDays.add(k)
+    for (let k = calendarDayKey(v.startDate); k <= last; k = addDays(k, 1)) leave.set(k, 'Férias')
   }
+  for (const d of dayOffs) leave.set(calendarDayKey(d.date), 'Folga')
+  for (const a of absences) leave.set(calendarDayKey(a.date), ABSENCE_LABEL[a.type] ?? 'Ausência')
 
-  // pontos cobertos por ajuste aprovado: o achado do ajuste já explica a falta de GPS/selfie
+  // pontos lançados/alterados por solicitação de ajuste aprovada
   const adjustedPunch = new Set(adjustments.map(a => `${calendarDayKey(a.date)}|${a.punchType}`))
 
-  const todayKey = instantDayKey(new Date())
-  const hireKey = user.hireDate ? calendarDayKey(user.hireDate) : instantDayKey(user.createdAt)
-  const contractMin = Math.round(user.contractHours * 60)
+  return {
+    user,
+    byDay,
+    leave,
+    adjustments,
+    adjustedPunch,
+    holidays,
+    todayKey: instantDayKey(new Date()),
+    hireKey: user.hireDate ? calendarDayKey(user.hireDate) : instantDayKey(user.createdAt),
+    contractMin: Math.round(user.contractHours * 60),
+  }
+}
+
+const ABSENCE_LABEL: Record<string, string> = { FALTA: 'Falta', ATESTADO: 'Atestado', ABONADA: 'Falta abonada' }
+
+type DayEntry = { type: PunchType; timestamp: Date }
+
+const minsBetween = (a?: Date, b?: Date) => (a && b ? Math.round((b.getTime() - a.getTime()) / 60000) : null)
+
+// mesmo cálculo de recalcTotalMinutes (time-entries.service)
+function dayTotals(dayEntries: DayEntry[]) {
+  const at: Partial<Record<PunchType, Date>> = {}
+  for (const e of dayEntries) if (!at[e.type]) at[e.type] = e.timestamp
+  const lunch = minsBetween(at.SAIDA_ALMOCO, at.RETORNO_ALMOCO)
+  let worked: number | null = null
+  if (at.ENTRADA && at.SAIDA) worked = minsBetween(at.ENTRADA, at.SAIDA)! - (lunch ?? 0)
+  else if (at.ENTRADA && at.SAIDA_ALMOCO) worked = minsBetween(at.ENTRADA, at.SAIDA_ALMOCO)
+  return { at, lunch, worked: worked !== null ? Math.max(0, worked) : null }
+}
+
+function isWeekdayKey(key: string) {
+  const w = weekday(key)
+  return w >= 1 && w <= 5
+}
+
+export async function analyzePeriod(userId: string, startKey: string, endKey: string): Promise<AnalyzedFinding[]> {
+  const p = await loadPeriod(userId, startKey, endKey)
+  if (!p) return []
+  const { byDay, leave, adjustments, adjustedPunch, holidays, todayKey, hireKey, contractMin } = p
 
   const findings: AnalyzedFinding[] = []
   const add = (dateKey: string, type: FindingType, severity: AuditSeverity, description: string, refId: string | null = null) =>
@@ -147,13 +189,23 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
     if (key > todayKey || key < hireKey) continue
     const isToday = key === todayKey
     const dayEntries = byDay.get(key) ?? []
-    const isWeekday = weekday(key) >= 1 && weekday(key) <= 5
+    const holiday = holidays.get(key)
+    const isFeriado = holiday?.type === 'FERIADO'
+    const isFacultativo = holiday?.type === 'FACULTATIVO'
 
     if (dayEntries.length === 0) {
-      if (isWeekday && !isToday && !justifiedDays.has(key)) {
-        add(key, 'DIA_SEM_PONTO', 'CRITICAL', 'Dia útil sem nenhuma batida e sem falta, atestado, folga ou férias aprovados.')
+      if (isWeekdayKey(key) && !isToday && !leave.has(key) && !isFeriado) {
+        if (isFacultativo) {
+          add(key, 'FACULTATIVO_SEM_PONTO', 'INFO', `Ponto facultativo (${holiday!.name}) sem batidas — confirmar se o dia foi liberado.`)
+        } else {
+          add(key, 'DIA_SEM_PONTO', 'CRITICAL', 'Dia útil sem nenhuma batida e sem falta, atestado, folga ou férias aprovados.')
+        }
       }
       continue
+    }
+
+    if (isFeriado) {
+      add(key, 'TRABALHO_FERIADO', 'INFO', `Batidas em feriado (${holiday!.name}) — conferir pagamento em dobro.`)
     }
 
     // ── sequência das batidas
@@ -164,18 +216,14 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
         `Batidas fora da sequência esperada: ${dayEntries.map(e => `${PUNCH_LABEL[e.type]} ${hhmm(e.timestamp)}`).join(' → ')}.`)
     } else if (!isToday && types.length < SEQUENCE.length) {
       const missing = SEQUENCE.slice(types.length).map(t => PUNCH_LABEL[t]).join(', ')
-      add(key, 'BATIDAS_INCOMPLETAS', 'WARNING', `${types.length} de 4 batidas — faltando: ${missing}.`)
+      // meio expediente/dia liberado: em feriado e ponto facultativo a batida incompleta é só informativa
+      const reduced = isFeriado || isFacultativo
+      add(key, 'BATIDAS_INCOMPLETAS', reduced ? 'INFO' : 'WARNING',
+        `${types.length} de 4 batidas — faltando: ${missing}.${reduced ? ` Dia de ${isFeriado ? 'feriado' : 'ponto facultativo'} (${holiday!.name}).` : ''}`)
     }
 
-    // ── jornada e intervalo (mesmo cálculo de recalcTotalMinutes)
-    const at: Partial<Record<PunchType, Date>> = {}
-    for (const e of dayEntries) if (!at[e.type]) at[e.type] = e.timestamp
-    const mins = (a?: Date, b?: Date) => (a && b ? Math.round((b.getTime() - a.getTime()) / 60000) : null)
-
-    const lunch = mins(at.SAIDA_ALMOCO, at.RETORNO_ALMOCO)
-    let worked: number | null = null
-    if (at.ENTRADA && at.SAIDA) worked = mins(at.ENTRADA, at.SAIDA)! - (lunch ?? 0)
-    else if (at.ENTRADA && at.SAIDA_ALMOCO) worked = mins(at.ENTRADA, at.SAIDA_ALMOCO)
+    // ── jornada e intervalo
+    const { at, lunch, worked } = dayTotals(dayEntries)
 
     if (lunch !== null && lunch >= 0) {
       if (lunch < MIN_LUNCH_MIN && worked !== null && worked > LUNCH_REQUIRED_AFTER_MIN) {
@@ -196,14 +244,14 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
     const prevKey = addDays(key, -1)
     const prevSaida = (byDay.get(prevKey) ?? []).filter(e => e.type === 'SAIDA').pop()
     if (prevSaida && at.ENTRADA) {
-      const rest = mins(prevSaida.timestamp, at.ENTRADA)!
+      const rest = minsBetween(prevSaida.timestamp, at.ENTRADA)!
       if (rest >= 0 && rest < MIN_REST_BETWEEN_DAYS_MIN) {
         add(key, 'INTERJORNADA', 'WARNING',
           `Descanso de ${dur(rest)} entre a saída de ${ddmm(prevKey)} (${hhmm(prevSaida.timestamp)}) e a entrada (${hhmm(at.ENTRADA)}). Mínimo de 11h (CLT art. 66).`)
       }
     }
 
-    // ── cada batida: selfie, GPS e precisão
+    // ── cada batida: selfie, GPS e precisão (ajustes aprovados já são explicados pelo próprio achado)
     for (const e of dayEntries) {
       if (adjustedPunch.has(`${key}|${e.type}`)) continue
       const label = `${PUNCH_LABEL[e.type]} às ${hhmm(e.timestamp)}`
@@ -230,6 +278,78 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
 
   const sevOrder: Record<AuditSeverity, number> = { CRITICAL: 0, WARNING: 1, INFO: 2 }
   return findings.sort((a, b) => a.dateKey.localeCompare(b.dateKey) || sevOrder[a.severity] - sevOrder[b.severity])
+}
+
+// ─────────────── Folha de ponto: uma linha por dia com as batidas em colunas ───────────────
+
+export interface SheetPunch { time: string; adjusted: boolean }
+export type SheetKind = 'normal' | 'feriado' | 'facultativo' | 'fim_de_semana' | 'afastamento' | 'sem_ponto' | 'hoje'
+export interface SheetRow {
+  date: string                                   // 'YYYY-MM-DD'
+  weekday: number                                // 0 = domingo
+  kind: SheetKind
+  punches: Partial<Record<PunchType, SheetPunch>>
+  extraPunches: (SheetPunch & { type: PunchType })[]   // batidas repetidas além das 4
+  workedMinutes: number | null
+  notes: string[]
+}
+
+export async function buildSheet(userId: string, startKey: string, endKey: string): Promise<SheetRow[]> {
+  const p = await loadPeriod(userId, startKey, endKey)
+  if (!p) return []
+  const { byDay, leave, adjustedPunch, holidays, todayKey, hireKey } = p
+
+  const rows: SheetRow[] = []
+  const first = startKey > hireKey ? startKey : hireKey
+  const last = endKey < todayKey ? endKey : todayKey
+  for (let key = first; key <= last; key = addDays(key, 1)) {
+    const dayEntries = byDay.get(key) ?? []
+    const holiday = holidays.get(key)
+    const leaveLabel = leave.get(key)
+    const notes: string[] = []
+    if (holiday) notes.push(`${holiday.type === 'FERIADO' ? 'Feriado' : 'Ponto facultativo'}: ${holiday.name}`)
+    if (leaveLabel) notes.push(leaveLabel)
+
+    const punches: SheetRow['punches'] = {}
+    const extraPunches: SheetRow['extraPunches'] = []
+    let anyAdjusted = false
+    for (const e of dayEntries) {
+      const sp = { time: hhmm(e.timestamp), adjusted: adjustedPunch.has(`${key}|${e.type}`) }
+      if (sp.adjusted) anyAdjusted = true
+      if (!punches[e.type]) punches[e.type] = sp
+      else extraPunches.push({ ...sp, type: e.type })
+    }
+    const types = dayEntries.map(e => e.type)
+    if (dayEntries.length > 0 && !(types.length <= SEQUENCE.length && types.every((t, i) => t === SEQUENCE[i]))) {
+      notes.push('Batidas fora de ordem')
+    }
+    if (anyAdjusted) notes.push('Inclui ajuste aprovado')
+
+    let kind: SheetKind = 'normal'
+    if (key === todayKey) kind = 'hoje'
+    else if (holiday?.type === 'FERIADO') kind = 'feriado'
+    else if (leaveLabel) kind = 'afastamento'
+    else if (holiday?.type === 'FACULTATIVO') kind = 'facultativo'
+    else if (!isWeekdayKey(key)) kind = 'fim_de_semana'
+    else if (dayEntries.length === 0) kind = 'sem_ponto'
+
+    if (dayEntries.length === 0) {
+      if (kind === 'sem_ponto') notes.push('Sem ponto')
+      if (kind === 'fim_de_semana') notes.push('Fim de semana')
+    }
+    if (key === todayKey) notes.push('Dia em andamento')
+
+    rows.push({
+      date: key,
+      weekday: weekday(key),
+      kind,
+      punches,
+      extraPunches,
+      workedMinutes: dayEntries.length ? dayTotals(dayEntries).worked : null,
+      notes,
+    })
+  }
+  return rows
 }
 
 export function findingKey(f: { dateKey: string; type: string; refId: string | null }) {

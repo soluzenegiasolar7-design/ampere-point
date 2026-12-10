@@ -2,7 +2,7 @@ import { AuditFindingStatus, AuditStatus } from '@prisma/client'
 import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
 import {
-  analyzePeriod, calendarDayKey, dayKeyToDate, daysBetween, findingKey, MAX_PERIOD_DAYS,
+  analyzePeriod, buildSheet, calendarDayKey, dayKeyToDate, daysBetween, findingKey, MAX_PERIOD_DAYS,
 } from './punch-audits.analysis'
 
 const USER_SELECT = { id: true, name: true, unit: true, contractHours: true } as const
@@ -48,7 +48,7 @@ export async function getAudit(id: string) {
   })
   if (!audit) throw new AppError('Auditoria não encontrada', 404)
 
-  const [workDays, people] = await Promise.all([
+  const [workDays, people, sheet] = await Promise.all([
     prisma.workDay.findMany({
       where: { userId: audit.userId, date: { gte: audit.periodStart, lte: audit.periodEnd } },
       select: { totalMinutes: true },
@@ -62,6 +62,8 @@ export async function getAudit(id: string) {
       },
       select: { id: true, name: true },
     }),
+    // recalculada a cada abertura: reflete o estado atual dos pontos
+    buildSheet(audit.userId, calendarDayKey(audit.periodStart), calendarDayKey(audit.periodEnd)),
   ])
 
   return {
@@ -71,6 +73,7 @@ export async function getAudit(id: string) {
       workedMinutes: workDays.reduce((s, w) => s + w.totalMinutes, 0),
     },
     names: Object.fromEntries(people.map(p => [p.id, p.name])),
+    sheet,
   }
 }
 

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { FileText, AlertCircle, Umbrella, Coffee, Clock, TrendingUp, Upload, Check, X, Pencil, Trash2, Search, Wrench } from 'lucide-react'
+import { FileText, AlertCircle, Umbrella, Coffee, Clock, TrendingUp, Upload, Check, X, Pencil, Trash2, Search, Wrench, CalendarDays } from 'lucide-react'
 import { api } from '../../services/api'
 import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
 import { Spinner } from '../../components/ui/Spinner'
 import { HourBankList } from '../../components/shared/HourBankList'
+import HolidaysPanel from './HolidaysPanel'
 
-type HRTab = 'holerites' | 'ausencias' | 'ferias' | 'folgas' | 'ajustes' | 'banco'
+type HRTab = 'holerites' | 'ausencias' | 'ferias' | 'folgas' | 'ajustes' | 'banco' | 'feriados'
 
 const ABSENCE_LABEL: Record<string, string> = { FALTA: 'Falta', ATESTADO: 'Atestado', ABONADA: 'Abonada' }
 
@@ -259,6 +260,7 @@ export default function HRPanel({ employees }: Props) {
     { id: 'folgas',    label: 'Folgas',    icon: <Coffee size={13} /> },
     { id: 'ajustes',   label: 'Ajustes',   icon: <Clock size={13} /> },
     { id: 'banco',     label: 'Banco H.',  icon: <TrendingUp size={13} /> },
+    { id: 'feriados',  label: 'Feriados',  icon: <CalendarDays size={13} /> },
   ]
 
   return (
@@ -593,6 +595,8 @@ export default function HRPanel({ employees }: Props) {
       )}
 
       {/* ── BANCO DE HORAS ── */}
+      {tab === 'feriados' && <HolidaysPanel />}
+
       {!loading && tab === 'banco' && (
         <div className="space-y-4">
           <div className="flex gap-3 items-end flex-wrap">

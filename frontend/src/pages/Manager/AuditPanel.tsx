@@ -20,6 +20,17 @@ interface Finding {
   status: FindingStatus; note: string | null; reviewedBy: string | null; reviewedAt: string | null
 }
 
+type PunchType = 'ENTRADA' | 'SAIDA_ALMOCO' | 'RETORNO_ALMOCO' | 'SAIDA'
+interface SheetPunch { time: string; adjusted: boolean }
+interface SheetRow {
+  date: string; weekday: number
+  kind: 'normal' | 'feriado' | 'facultativo' | 'fim_de_semana' | 'afastamento' | 'sem_ponto' | 'hoje'
+  punches: Partial<Record<PunchType, SheetPunch>>
+  extraPunches: (SheetPunch & { type: PunchType })[]
+  workedMinutes: number | null
+  notes: string[]
+}
+
 interface AuditDetail {
   id: string; status: 'OPEN' | 'CLOSED'; periodStart: string; periodEnd: string
   openedBy: string; closedBy: string | null; closedAt: string | null; conclusion: string | null
@@ -27,6 +38,7 @@ interface AuditDetail {
   user: { id: string; name: string; unit: string | null; contractHours: number }
   findings: Finding[]
   stats: { daysWithPunch: number; workedMinutes: number }
+  sheet: SheetRow[]
   names: Record<string, string>
 }
 
@@ -49,6 +61,8 @@ const TYPE_LABEL: Record<string, string> = {
   ALMOCO_LONGO: 'Almoço longo',
   INTERJORNADA: 'Descanso < 11h',
   HORA_EXTRA_EXCESSIVA: 'Hora extra > 2h',
+  TRABALHO_FERIADO: 'Trabalho em feriado',
+  FACULTATIVO_SEM_PONTO: 'Facultativo sem ponto',
 }
 
 const SEVERITY: Record<Severity, { label: string; variant: 'danger' | 'warning' | 'info'; icon: React.ReactNode }> = {
@@ -58,6 +72,8 @@ const SEVERITY: Record<Severity, { label: string; variant: 'danger' | 'warning' 
 }
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+const PUNCH_LABEL: Record<PunchType, string> = { ENTRADA: 'Entrada', SAIDA_ALMOCO: 'Saída almoço', RETORNO_ALMOCO: 'Retorno', SAIDA: 'Saída' }
+const PUNCH_ORDER: PunchType[] = ['ENTRADA', 'SAIDA_ALMOCO', 'RETORNO_ALMOCO', 'SAIDA']
 
 // Datas "somente dia" chegam como meia-noite UTC: formatar em UTC evita mostrar o dia anterior
 function fmtDate(d: string) {
@@ -283,6 +299,7 @@ function AuditDetailView({ id, onBack }: { id: string; onBack: () => void }) {
   }
 
   const isOpen = audit.status === 'OPEN'
+  const sheetTotal = audit.sheet.reduce((sum, r) => sum + (r.workedMinutes ?? 0), 0)
 
   async function run(key: string, fn: () => Promise<any>, fallback: string) {
     setBusy(key)
@@ -326,6 +343,24 @@ function AuditDetailView({ id, onBack }: { id: string; onBack: () => void }) {
     if (!audit) return
     const doc = new jsPDF({ format: 'a4', unit: 'mm' })
     const W = doc.internal.pageSize.getWidth()
+    const H = doc.internal.pageSize.getHeight()
+    const who = `${pdfText(audit.user.name)}${audit.user.unit ? ` (${audit.user.unit})` : ''}`
+    const period = `${fmtDate(audit.periodStart)} a ${fmtDate(audit.periodEnd)}`
+    const headStyles = { fillColor: [245, 245, 245] as [number, number, number], textColor: [40, 40, 40] as [number, number, number], fontStyle: 'bold' as const, lineWidth: 0.3, lineColor: [200, 200, 200] as [number, number, number], fontSize: 8.5 }
+    // páginas seguintes: cabeçalho curto com colaborador e período
+    const pageHeader = (d: any) => {
+      if (d.pageNumber === 1) return
+      doc.setFontSize(8); doc.setFont('helvetica', 'normal'); doc.setTextColor(110, 110, 110)
+      doc.text(`Auditoria de Ponto · ${who} · ${period}`, 14, 10)
+    }
+    const sectionTitle = (title: string) => {
+      let y = (doc as any).lastAutoTable.finalY + 9
+      if (y > H - 30) { doc.addPage(); y = 18 }
+      doc.setFontSize(11); doc.setFont('helvetica', 'bold'); doc.setTextColor(40, 40, 40)
+      doc.text(title, 14, y)
+      return y + 3
+    }
+
     doc.setFontSize(15); doc.setFont('helvetica', 'bold'); doc.setTextColor(40, 40, 40)
     doc.text('Auditoria de Ponto', 14, 18)
     doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(80, 80, 80)
@@ -333,10 +368,10 @@ function AuditDetailView({ id, onBack }: { id: string; onBack: () => void }) {
     doc.text(`Situação: ${isOpen ? 'Aberta' : 'Concluída'}`, W - 14, 18, { align: 'right' })
 
     const info: [string, string][] = [
-      ['Colaborador', `${pdfText(audit.user.name)}${audit.user.unit ? ` (${audit.user.unit})` : ''}`],
-      ['Período', `${fmtDate(audit.periodStart)} a ${fmtDate(audit.periodEnd)}`],
+      ['Colaborador', who],
+      ['Período', period],
       ['Aberta por', `${audit.names[audit.openedBy] ?? '—'} em ${fmtDateTime(audit.createdAt)}`],
-      ['Dias com ponto / horas', `${audit.stats.daysWithPunch} dias · ${fmtMinutes(audit.stats.workedMinutes)} trabalhadas`],
+      ['Dias com ponto / horas', `${audit.stats.daysWithPunch} dias · ${fmtMinutes(sheetTotal)} trabalhadas`],
       ['Itens', `${counts.total} no total · ${counts.irregular} irregular(es) · ${counts.justified} justificado(s) · ${counts.pending} pendente(s)`],
     ]
     if (!isOpen) info.push(['Concluída por', `${audit.names[audit.closedBy ?? ''] ?? '—'} em ${fmtDateTime(audit.closedAt!)}`])
@@ -346,28 +381,73 @@ function AuditDetailView({ id, onBack }: { id: string; onBack: () => void }) {
       columnStyles: { 0: { fontStyle: 'bold', cellWidth: 45 } },
     })
 
+    // ── Folha de ponto: uma linha por dia, batidas em colunas
+    const cell = (p?: SheetPunch) => (p ? `${p.time}${p.adjusted ? '*' : ''}` : '—')
+    const sheetRows = audit.sheet
     autoTable(doc, {
-      startY: (doc as any).lastAutoTable.finalY + 4,
+      startY: sectionTitle('Folha de ponto'),
+      margin: { top: 16, left: 14, right: 14 },
+      head: [['Data', 'Entrada', 'Saída almoço', 'Retorno', 'Saída', 'Horas', 'Observação']],
+      body: sheetRows.map(r => [
+        fmtDayWithWeekday(r.date),
+        cell(r.punches.ENTRADA), cell(r.punches.SAIDA_ALMOCO), cell(r.punches.RETORNO_ALMOCO), cell(r.punches.SAIDA),
+        r.workedMinutes != null ? fmtMinutes(r.workedMinutes) : '—',
+        pdfText([...r.notes, ...r.extraPunches.map(x => `+ ${PUNCH_LABEL[x.type]} ${x.time}${x.adjusted ? '*' : ''}`)].join(' · ')),
+      ]),
+      foot: [['Total', '', '', '', '', fmtMinutes(sheetTotal), '']],
+      headStyles,
+      footStyles: { ...headStyles },
+      styles: { fontSize: 8, cellPadding: 1.4, valign: 'middle', lineWidth: 0.2, lineColor: [220, 220, 220], textColor: [40, 40, 40] },
+      columnStyles: { 0: { cellWidth: 27 }, 1: { cellWidth: 16, halign: 'center' }, 2: { cellWidth: 20, halign: 'center' }, 3: { cellWidth: 16, halign: 'center' }, 4: { cellWidth: 16, halign: 'center' }, 5: { cellWidth: 15, halign: 'center' } },
+      didParseCell: d => {
+        if (d.section !== 'body') return
+        const r = sheetRows[d.row.index]
+        if (r.kind === 'feriado' || r.kind === 'fim_de_semana' || r.kind === 'facultativo' || r.kind === 'afastamento') {
+          d.cell.styles.fillColor = [246, 246, 246]; d.cell.styles.textColor = [110, 110, 110]
+        }
+        if (r.kind === 'sem_ponto') d.cell.styles.textColor = [200, 30, 30]
+        if (d.column.index >= 1 && d.column.index <= 4 && typeof d.cell.raw === 'string' && d.cell.raw.endsWith('*')) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = [194, 65, 12] }
+      },
+      didDrawPage: pageHeader,
+    })
+    let y = (doc as any).lastAutoTable.finalY + 5
+    if (y > H - 15) { doc.addPage(); y = 18 }
+    doc.setFontSize(8); doc.setFont('helvetica', 'normal'); doc.setTextColor(110, 110, 110)
+    doc.text('* Horário lançado/alterado por solicitação de ajuste aprovada.', 14, y)
+    ;(doc as any).lastAutoTable.finalY = y
+
+    // ── Irregularidades
+    autoTable(doc, {
+      startY: sectionTitle('Irregularidades apontadas'),
+      margin: { top: 16, left: 14, right: 14 },
       head: [['Data', 'Tipo', 'Descrição', 'Resultado', 'Observação']],
-      body: audit.findings.map(f => [
+      body: audit.findings.length ? audit.findings.map(f => [
         fmtDayWithWeekday(f.date),
         `${TYPE_LABEL[f.type] ?? f.type}\n(${SEVERITY[f.severity].label})`,
         pdfText(f.description),
         f.status === 'JUSTIFIED' ? 'Justificado' : f.status === 'IRREGULAR' ? 'Irregular' : 'Pendente',
         pdfText(f.note ?? ''),
-      ]),
-      headStyles: { fillColor: [245, 245, 245], textColor: [40, 40, 40], fontStyle: 'bold', lineWidth: 0.3, lineColor: [200, 200, 200], fontSize: 8.5 },
+      ]) : [['—', '—', 'Nenhuma irregularidade encontrada no período.', '—', '']],
+      headStyles,
       styles: { fontSize: 8, cellPadding: 1.8, valign: 'top', lineWidth: 0.2, lineColor: [220, 220, 220] },
       columnStyles: { 0: { cellWidth: 27 }, 1: { cellWidth: 27 }, 3: { cellWidth: 20 }, 4: { cellWidth: 38 } },
+      didDrawPage: pageHeader,
     })
 
     if (audit.conclusion) {
-      let y = (doc as any).lastAutoTable.finalY + 8
-      if (y > 260) { doc.addPage(); y = 20 }
-      doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.setTextColor(40, 40, 40)
-      doc.text('Parecer', 14, y)
-      doc.setFontSize(9); doc.setFont('helvetica', 'normal')
-      doc.text(doc.splitTextToSize(pdfText(audit.conclusion), W - 28), 14, y + 6)
+      const lines = doc.splitTextToSize(pdfText(audit.conclusion), W - 28)
+      let cy = sectionTitle('Parecer') + 3
+      doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(40, 40, 40)
+      if (cy + lines.length * 4 > H - 10) { doc.addPage(); cy = 18 }
+      doc.text(lines, 14, cy)
+    }
+
+    // numeração de páginas
+    const pages = doc.getNumberOfPages()
+    for (let i = 1; i <= pages; i++) {
+      doc.setPage(i)
+      doc.setFontSize(8); doc.setFont('helvetica', 'normal'); doc.setTextColor(140, 140, 140)
+      doc.text(`Página ${i} de ${pages}`, W - 14, H - 8, { align: 'right' })
     }
 
     const safeName = audit.user.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '_')
@@ -425,6 +505,8 @@ function AuditDetailView({ id, onBack }: { id: string; onBack: () => void }) {
           ))}
         </div>
       </div>
+
+      <SheetTable sheet={audit.sheet} total={sheetTotal} />
 
       {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">{error}</p>}
 
@@ -530,6 +612,89 @@ function AuditDetailView({ id, onBack }: { id: string; onBack: () => void }) {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+// ─────────────────────────────── Folha de ponto ───────────────────────────────
+
+function SheetTable({ sheet, total }: { sheet: SheetRow[]; total: number }) {
+  const [open, setOpen] = useState(true)
+  const hasAdjusted = sheet.some(r => PUNCH_ORDER.some(t => r.punches[t]?.adjusted) || r.extraPunches.some(x => x.adjusted))
+
+  const rowCls = (r: SheetRow) =>
+    r.kind === 'sem_ponto' ? 'text-red-700'
+      : r.kind === 'feriado' || r.kind === 'fim_de_semana' || r.kind === 'facultativo' || r.kind === 'afastamento' ? 'bg-slate-50 text-slate-500'
+      : 'text-slate-800'
+
+  const punchCell = (p?: SheetPunch) => p
+    ? (
+      <span className="inline-flex items-center gap-1">
+        <span className={p.adjusted ? 'font-semibold text-orange-700' : ''}>{p.time}</span>
+        {p.adjusted && (
+          <span title="Lançado/alterado por solicitação de ajuste aprovada"
+            className="text-[10px] font-semibold uppercase tracking-wide bg-orange-50 text-orange-700 border border-orange-200 rounded px-1">
+            Ajuste
+          </span>
+        )}
+      </span>
+    )
+    : <span className="text-slate-300">—</span>
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl">
+      <button onClick={() => setOpen(o => !o)}
+        className="w-full flex items-center justify-between px-4 py-3 border-b border-slate-100 text-left">
+        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide flex items-center gap-1.5">
+          <CalendarDays size={13} /> Folha de ponto
+        </span>
+        <span className="text-xs text-slate-500 flex items-center gap-2">
+          {sheet.length} dia(s) · {fmtMinutes(total)} trabalhadas
+          <ChevronRight size={14} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
+        </span>
+      </button>
+      {open && (
+        sheet.length === 0 ? (
+          <p className="text-sm text-slate-500 text-center py-6">Sem dias para mostrar no período.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-slate-500 border-b border-slate-100">
+                  <th className="text-left font-medium px-4 py-2">Data</th>
+                  {PUNCH_ORDER.map(t => <th key={t} className="text-left font-medium px-2 py-2">{PUNCH_LABEL[t]}</th>)}
+                  <th className="text-left font-medium px-2 py-2">Horas</th>
+                  <th className="text-left font-medium px-2 py-2">Observação</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sheet.map(r => (
+                  <tr key={r.date} className={rowCls(r)}>
+                    <td className="px-4 py-1.5 whitespace-nowrap">{WEEKDAYS[r.weekday]}, {fmtDate(r.date)}</td>
+                    {PUNCH_ORDER.map(t => <td key={t} className="px-2 py-1.5 whitespace-nowrap tabular-nums">{punchCell(r.punches[t])}</td>)}
+                    <td className="px-2 py-1.5 whitespace-nowrap tabular-nums">{r.workedMinutes != null ? fmtMinutes(r.workedMinutes) : '—'}</td>
+                    <td className="px-2 py-1.5 text-xs">
+                      {[...r.notes, ...r.extraPunches.map(x => `+ ${PUNCH_LABEL[x.type]} ${x.time}${x.adjusted ? ' (ajuste)' : ''}`)].join(' · ')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-slate-200 font-semibold text-slate-900">
+                  <td className="px-4 py-2" colSpan={5}>Total</td>
+                  <td className="px-2 py-2 tabular-nums">{fmtMinutes(total)}</td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+            {hasAdjusted && (
+              <p className="text-xs text-slate-500 px-4 py-2 border-t border-slate-100">
+                <span className="font-semibold text-orange-700">Ajuste</span> = horário lançado/alterado por solicitação de ajuste aprovada.
+              </p>
+            )}
+          </div>
+        )
+      )}
     </div>
   )
 }
