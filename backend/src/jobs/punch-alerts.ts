@@ -13,7 +13,7 @@ const PUNCH_LABELS: Record<string, string> = {
 }
 
 // CALLMEBOT_RECIPIENTS = "5584988599822:apikey1,5584994507282:apikey2"
-async function sendWhatsApp(text: string) {
+export async function sendWhatsApp(text: string) {
   const recipients = process.env.CALLMEBOT_RECIPIENTS
   if (!recipients) {
     console.log('[punch-alerts] CALLMEBOT_RECIPIENTS não configurado, pulando envio.')

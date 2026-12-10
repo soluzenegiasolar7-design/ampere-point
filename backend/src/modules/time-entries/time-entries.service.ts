@@ -3,6 +3,7 @@ import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
 import { createLog } from '../gps-logs/gps-logs.service'
 import { randomUUID } from 'crypto'
+import { assertRestCompleted } from './rest-rule'
 
 async function reverseGeocode(lat: number, lon: number): Promise<string | null> {
   try {
@@ -74,6 +75,7 @@ export async function punch(userId: string, data: {
   if (data.type !== nextExpected) {
     throw new AppError(`Próximo ponto esperado: ${nextExpected.replace('_', ' ')}`, 400)
   }
+  if (data.type === 'ENTRADA') await assertRestCompleted(userId)
 
   // ponto + selfie gravados na mesma operação: ou salva tudo, ou nada
   const { photoData, ...rest } = data

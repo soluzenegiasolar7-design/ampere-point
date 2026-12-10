@@ -25,7 +25,7 @@ const CATEGORIES: Record<string, { label: string; icon: React.ReactNode; cls: st
 // ações de decisão ganham cor própria para achar aprovações/recusas rápido
 function actionTone(action: string) {
   if (/APROVAD/.test(action)) return 'text-emerald-700'
-  if (/RECUSAD/.test(action)) return 'text-red-600'
+  if (/RECUSAD|BLOQUEAD/.test(action)) return 'text-red-600'
   return 'text-slate-900'
 }
 

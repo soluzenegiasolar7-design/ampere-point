@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { punch, listTodayEntries, listAllTodayEntries, listAllEntriesByDate, listEntriesByDate, listEntriesByRange, nextPunchType, recalcRange, deleteEntry, updateEntryTimestamp } from './time-entries.service'
 import { requireAuth, requireAuthPhoto, requireRole, AuthRequest } from '../auth/auth.middleware'
 import { activity } from '../activities/activities.service'
+import { restStatus } from './rest-rule'
 import multer from 'multer'
 import { getIo } from '../../socket/io'
 import { prisma } from '../../config/database'
@@ -107,7 +108,10 @@ router.get('/today', async (req: Request, res: Response, next: NextFunction) => 
 
 router.get('/next', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json({ next: await nextPunchType((req as AuthRequest).userId) })
+    const userId = (req as AuthRequest).userId
+    const [nextType, rest] = await Promise.all([nextPunchType(userId), restStatus(userId)])
+    // rest só vai quando ainda está dentro das 11h de descanso
+    res.json({ next: nextType, rest: rest?.blocked ? { lastExit: rest.lastExit, earliestReturn: rest.earliestReturn } : null })
   } catch (e) { next(e) }
 })
 

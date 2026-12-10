@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import {
   Zap, LogOut, Clock, CheckCircle2, Navigation,
   Camera, Car, AlertCircle, ChevronRight, RefreshCw, X,
-  ChevronDown, FileText, Download, Sliders, TrendingUp, Paperclip
+  ChevronDown, FileText, Download, Sliders, TrendingUp, Paperclip, Moon
 } from 'lucide-react'
 import { api, photoUrl } from '../../services/api'
 import { useAuthStore } from '../../stores/auth.store'
@@ -125,11 +125,49 @@ function useCamera(facing: 'user' | 'environment' = 'user') {
   return { videoRef, canvasRef, ready, error, start, stop, capture }
 }
 
+function restWhen(iso: string, now: number) {
+  const d = new Date(iso)
+  const key = (x: Date) => x.toLocaleDateString('en-CA', { timeZone: 'America/Recife' })
+  const today = new Date(now)
+  const tomorrow = new Date(now + 86400000)
+  const hm = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Recife', hour: '2-digit', minute: '2-digit' })
+  if (key(d) === key(today)) return `hoje às ${hm}`
+  if (key(d) === key(tomorrow)) return `amanhã às ${hm}`
+  return `${d.toLocaleDateString('pt-BR', { timeZone: 'America/Recife', day: '2-digit', month: '2-digit' })} às ${hm}`
+}
+
+function RestCard({ rest, now, locked }: { rest: { lastExit: string; earliestReturn: string }; now: number; locked?: boolean }) {
+  const left = Math.max(0, Math.ceil((new Date(rest.earliestReturn).getTime() - now) / 60000))
+  const leftTxt = left >= 60 ? `${Math.floor(left / 60)}h${String(left % 60).padStart(2, '0')}` : `${left} min`
+  const exit = new Date(rest.lastExit).toLocaleTimeString('pt-BR', { timeZone: 'America/Recife', hour: '2-digit', minute: '2-digit' })
+  return (
+    <div className={`w-full rounded-2xl border px-4 py-4 ${locked ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'}`}>
+      <div className="flex items-start gap-3">
+        <Moon size={22} className={locked ? 'text-amber-600 shrink-0 mt-0.5' : 'text-slate-500 shrink-0 mt-0.5'} />
+        <div className="min-w-0">
+          <p className={`font-semibold ${locked ? 'text-amber-800' : 'text-slate-700'}`}>
+            {locked ? 'Descanso entre jornadas' : 'Próxima entrada'}
+          </p>
+          <p className="text-sm text-slate-700 mt-0.5">
+            Entrada liberada a partir de <b>{restWhen(rest.earliestReturn, now)}</b>
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            Saída às {exit} + 11h de descanso mínimo (CLT){locked ? ` · faltam ${leftTxt}` : ''}
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function PunchPage() {
   const { user, logout } = useAuthStore()
   const now = useRealtimeClock()
 
   const [nextPunch, setNextPunch] = useState<PunchType | null>(null)
+  // descanso entre jornadas (11h): até quando a Entrada fica bloqueada
+  const [rest, setRest] = useState<{ lastExit: string; earliestReturn: string } | null>(null)
+  const [nowTick, setNowTick] = useState(Date.now())
   const [entries, setEntries] = useState<any[]>([])
   const [workDay, setWorkDay] = useState<any>(null)
   const [step, setStep] = useState<Step>('idle')
@@ -170,6 +208,15 @@ export default function PunchPage() {
   const hasEntrada = entries.some((e: any) => e.type === 'ENTRADA')
   const hasSaida   = entries.some((e: any) => e.type === 'SAIDA')
   const isWorking  = hasEntrada && !hasSaida
+  const restActive = !!rest && new Date(rest.earliestReturn).getTime() > nowTick
+  const restLocked = restActive && nextPunch === 'ENTRADA'
+
+  // atualiza a contagem e libera o botão sozinho quando completar 11h
+  useEffect(() => {
+    if (!rest) return
+    const t = setInterval(() => setNowTick(Date.now()), 30000)
+    return () => clearInterval(t)
+  }, [rest])
   useSocket(user?.role)
   useGPS(isWorking)
 
@@ -186,6 +233,7 @@ export default function PunchPage() {
         api.get('/api/work-days/my'),
       ])
       setNextPunch(nextRes.data.next)
+      setRest(nextRes.data.rest ?? null)
       setEntries(entriesRes.data)
       const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Recife' })
       const wd = wdRes.data.find((d: any) => d.date.slice(0, 10) === today) ?? null
@@ -476,7 +524,9 @@ export default function PunchPage() {
         )}
 
         {/* Botão Principal de Ponto */}
-        {nextPunch ? (
+        {restLocked ? (
+          <RestCard rest={rest!} now={nowTick} locked />
+        ) : nextPunch ? (
           <button
             onClick={handlePunchClick}
             className={`w-full py-5 rounded-2xl text-slate-900 font-bold text-lg flex items-center justify-center gap-3 transition-all active:scale-[0.98] shadow-lg ${PUNCH_CONFIG[nextPunch].bg} hover:opacity-90`}
@@ -491,6 +541,7 @@ export default function PunchPage() {
             <span className="font-semibold">Expediente encerrado</span>
           </div>
         )}
+        {!restLocked && restActive && !nextPunch && <RestCard rest={rest!} now={nowTick} />}
 
         {/* GPS ativo */}
         {isWorking && (
