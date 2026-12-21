@@ -21,6 +21,7 @@ import punchAuditsRouter from './modules/punch-audits/punch-audits.router'
 import holidaysRouter from './modules/holidays/holidays.router'
 import activitiesRouter from './modules/activities/activities.router'
 import signaturesRouter from './modules/signatures/signatures.router'
+import dashboardRouter from './modules/dashboard/dashboard.router'
 
 const app = express()
 // Railway fica na frente como proxy: sem isso todos os celulares aparecem com o mesmo IP
@@ -60,6 +61,7 @@ app.use('/api/punch-audits', punchAuditsRouter)
 app.use('/api/holidays', holidaysRouter)
 app.use('/api/activities', activitiesRouter)
 app.use('/api/signatures', signaturesRouter)
+app.use('/api/dashboard', dashboardRouter)
 
 app.use(errorHandler)
 

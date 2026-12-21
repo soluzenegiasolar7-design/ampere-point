@@ -79,6 +79,8 @@ model User {
   gpsToken        String           @unique @default(uuid())
   isActive        Boolean          @default(true)
   hireDate        DateTime?
+  birthDate       DateTime?
+  terminationDate DateTime?
   contractHours   Float            @default(8.0)
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt

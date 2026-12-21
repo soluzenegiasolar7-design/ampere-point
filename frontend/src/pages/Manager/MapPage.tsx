@@ -142,7 +142,7 @@ export default function MapPage() {
   const [showForm, setShowForm] = useState(false)
   const [showInactive, setShowInactive] = useState(false)
   const [empForm, setEmpForm] = useState({ name: '', email: '', password: '', role: 'EMPLOYEE', unit: myUnit || 'Natal', phone: '', cpf: '', pis: '' })
-  const [editForm, setEditForm] = useState({ name: '', email: '', role: 'EMPLOYEE', unit: 'Natal', phone: '', cpf: '', pis: '', password: '' })
+  const [editForm, setEditForm] = useState({ name: '', email: '', role: 'EMPLOYEE', unit: 'Natal', phone: '', cpf: '', pis: '', password: '', birthDate: '' })
   const [formLoading, setFormLoading] = useState(false)
   const [formMsg, setFormMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null)
@@ -270,7 +270,7 @@ export default function MapPage() {
   const openEditEmp = (emp: any) => {
     setEditEmp(emp)
     setShowForm(false)
-    setEditForm({ name: emp.name, email: emp.email, role: emp.role, unit: emp.unit || 'Natal', phone: emp.phone || '', cpf: emp.cpf || '', pis: emp.pis || '', password: '' })
+    setEditForm({ name: emp.name, email: emp.email, role: emp.role, unit: emp.unit || 'Natal', phone: emp.phone || '', cpf: emp.cpf || '', pis: emp.pis || '', password: '', birthDate: emp.birthDate ? String(emp.birthDate).slice(0, 10) : '' })
     setFormMsg(null)
   }
 
@@ -283,6 +283,7 @@ export default function MapPage() {
         ...(editForm.cpf !== (editEmp.cpf ?? '') ? { cpf: editForm.cpf || null } : {}),
         ...(editForm.pis !== (editEmp.pis ?? '') ? { pis: editForm.pis || null } : {}),
         ...(editForm.password ? { password: editForm.password } : {}),
+        ...(editForm.birthDate !== (editEmp.birthDate ? String(editEmp.birthDate).slice(0, 10) : '') ? { birthDate: editForm.birthDate || null } : {}),
       })
       setFormMsg({ type: 'ok', text: 'Dados atualizados com sucesso!' })
       loadData()
@@ -854,6 +855,7 @@ export default function MapPage() {
                       <div><label className={labelCls}>Unidade</label><select value={editForm.unit} onChange={e => setEditForm(f => ({ ...f, unit: e.target.value }))} className={inputCls}>{myUnit ? <option value={myUnit}>{myUnit}</option> : <><option value="Natal">Natal</option><option value="Caruaru">Caruaru</option></>}</select></div>
                     </div>
                     <Input label="Telefone" placeholder="(84) 99999-9999" value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} />
+                    <Input label="Data de nascimento" type="date" value={editForm.birthDate} onChange={e => setEditForm(f => ({ ...f, birthDate: e.target.value }))} />
                     <div className="grid grid-cols-2 gap-3">
                       <Input label="CPF" placeholder="000.000.000-00" value={editForm.cpf} onChange={e => setEditForm(f => ({ ...f, cpf: e.target.value }))} />
                       <Input label="PIS" placeholder="000.00000.00-0" value={editForm.pis} onChange={e => setEditForm(f => ({ ...f, pis: e.target.value }))} />

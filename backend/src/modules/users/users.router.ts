@@ -39,6 +39,7 @@ const createSchema = z.object({
   cpf: z.string().optional(),
   pis: z.string().optional(),
   hireDate: z.string().optional(),
+  birthDate: z.string().nullable().optional(),
   contractHours: z.number().positive().optional(),
 })
 
@@ -52,6 +53,8 @@ const updateSchema = z.object({
   isActive: z.boolean().optional(),
   password: z.string().min(6).optional(),
   hireDate: z.string().optional(),
+  birthDate: z.string().nullable().optional(),
+  terminationDate: z.string().nullable().optional(),
   contractHours: z.number().positive().optional(),
 })
 

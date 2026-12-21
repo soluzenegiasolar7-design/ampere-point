@@ -13,7 +13,7 @@ const labelCls = 'text-xs font-medium text-slate-500 block mb-1.5'
 const selectCls = 'w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors'
 
 export default function NewEmployeeModal({ onClose, onCreated }: Props) {
-  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'EMPLOYEE', unit: 'Natal', phone: '', cpf: '', pis: '', hireDate: '', contractHours: '8' })
+  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'EMPLOYEE', unit: 'Natal', phone: '', cpf: '', pis: '', hireDate: '', birthDate: '', contractHours: '8' })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -27,6 +27,7 @@ export default function NewEmployeeModal({ onClose, onCreated }: Props) {
         unit: form.unit || undefined, phone: form.phone || undefined,
         cpf: form.cpf || undefined, pis: form.pis || undefined,
         hireDate: form.hireDate || undefined,
+        birthDate: form.birthDate || undefined,
         contractHours: form.contractHours ? Number(form.contractHours) : undefined,
       })
       onCreated(); onClose()
@@ -67,6 +68,7 @@ export default function NewEmployeeModal({ onClose, onCreated }: Props) {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Input label="Data de contratação" type="date" value={form.hireDate} onChange={e => set('hireDate', e.target.value)} />
+            <Input label="Data de nascimento" type="date" value={form.birthDate} onChange={e => set('birthDate', e.target.value)} />
             <Input label="Horas/dia (contrato)" type="number" min="1" max="12" step="0.5" placeholder="8" value={form.contractHours} onChange={e => set('contractHours', e.target.value)} />
           </div>
           <div className="flex gap-3 mt-1">
