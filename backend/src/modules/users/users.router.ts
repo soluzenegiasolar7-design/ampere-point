@@ -33,19 +33,20 @@ const createSchema = z.object({
   name: z.string().min(2),
   email: z.string().min(3).refine(v => v.includes('@'), { message: 'Email deve conter @' }),
   password: z.string().min(6),
-  role: z.enum(['ADMIN', 'MANAGER', 'EMPLOYEE']).optional(),
+  role: z.enum(['ADMIN', 'MANAGER', 'EMPLOYEE', 'ACCOUNTANT']).optional(),
   unit: z.string().optional(),
   phone: z.string().optional(),
   cpf: z.string().optional(),
   pis: z.string().optional(),
   hireDate: z.string().optional(),
   birthDate: z.string().nullable().optional(),
+  jobTitle: z.string().max(80).nullable().optional(),
   contractHours: z.number().positive().optional(),
 })
 
 const updateSchema = z.object({
   name: z.string().min(2).optional(),
-  role: z.enum(['ADMIN', 'MANAGER', 'EMPLOYEE']).optional(),
+  role: z.enum(['ADMIN', 'MANAGER', 'EMPLOYEE', 'ACCOUNTANT']).optional(),
   unit: z.string().optional(),
   phone: z.string().optional(),
   cpf: z.string().optional(),
@@ -54,6 +55,7 @@ const updateSchema = z.object({
   password: z.string().min(6).optional(),
   hireDate: z.string().optional(),
   birthDate: z.string().nullable().optional(),
+  jobTitle: z.string().max(80).nullable().optional(),
   terminationDate: z.string().nullable().optional(),
   contractHours: z.number().positive().optional(),
 })
@@ -62,7 +64,7 @@ router.post('/', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Resp
   try {
     const data = createSchema.parse(req.body)
     const scope = await getScope(req)
-    if ((req as AuthRequest).userRole !== 'ADMIN' && data.role === 'ADMIN') throw new AppError('Só um administrador pode cadastrar administradores', 403)
+    if ((req as AuthRequest).userRole !== 'ADMIN' && (data.role === 'ADMIN' || data.role === 'ACCOUNTANT')) throw new AppError('Só um administrador pode cadastrar administradores ou a contabilidade', 403)
     if (!scope.all) {
       if (data.unit && data.unit !== scope.unit) throw new AppError(`Você só pode cadastrar pessoas da sua unidade (${scope.unit})`, 403)
       data.unit = scope.unit
@@ -79,7 +81,7 @@ router.patch('/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: 
     if ((req as AuthRequest).userRole !== 'ADMIN') {
       await assertUserInScope(req, req.params.id as string)
       const target = await prisma.user.findUnique({ where: { id: req.params.id as string }, select: { role: true } })
-      if (target?.role === 'ADMIN' || data.role === 'ADMIN') throw new AppError('Só um administrador pode editar ou criar administradores', 403)
+      if (target?.role === 'ADMIN' || data.role === 'ADMIN' || target?.role === 'ACCOUNTANT' || data.role === 'ACCOUNTANT') throw new AppError('Só um administrador pode editar administradores ou a contabilidade', 403)
       const scope = await getScope(req)
       if (!scope.all && data.unit && data.unit !== scope.unit) throw new AppError(`Você só pode manter pessoas na sua unidade (${scope.unit})`, 403)
     }

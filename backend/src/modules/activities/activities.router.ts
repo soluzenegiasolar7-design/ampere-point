@@ -14,7 +14,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const q = z.object({
       userId: z.string().optional(),
-      category: z.enum(['SOLICITACOES', 'PONTO', 'BANCO', 'HOLERITE', 'FERIADO', 'AUDITORIA', 'CADASTRO']).optional(),
+      category: z.enum(['SOLICITACOES', 'PONTO', 'BANCO', 'HOLERITE', 'FERIADO', 'AUDITORIA', 'CADASTRO', 'FERIAS']).optional(),
       from: dateKey.optional(),
       to: dateKey.optional(),
       cursor: z.string().optional(),

@@ -15,6 +15,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 const createSchema = z.object({
   userId: z.string().optional(),
   date: z.string(),
+  endDate: z.string().optional(),
   type: z.enum(['FALTA', 'ATESTADO', 'ABONADA']).default('FALTA'),
   reason: z.string().optional(),
 })
@@ -41,7 +42,10 @@ router.post('/', upload.single('attachment'), async (req: Request, res: Response
     const created = await createAbsence({
       userId: targetUserId,
       date: new Date(data.date),
+      endDate: data.endDate ? new Date(data.endDate) : null,
       type: (isManager ? data.type : 'ATESTADO') as any,
+      // lançado pelo gestor/RH já vale; enviado pelo colaborador aguarda aprovação
+      approvedBy: isManager ? auth.userId : undefined,
       reason: data.reason,
       attachmentData: req.file?.buffer,
       attachmentName: req.file?.originalname,

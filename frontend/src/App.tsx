@@ -4,6 +4,7 @@ import { useAuthStore } from './stores/auth.store'
 import LoginPage from './pages/Login/LoginPage'
 import PunchPage from './pages/Employee/PunchPage'
 import MapPage from './pages/Manager/MapPage'
+import AccountingPage from './pages/Accounting/AccountingPage'
 
 function ProtectedRoute({ children, roles }: { children: React.ReactNode; roles?: string[] }) {
   const { user, token } = useAuthStore()
@@ -24,6 +25,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/ponto" element={<ProtectedRoute roles={['EMPLOYEE']}><PunchPage /></ProtectedRoute>} />
+        <Route path="/contabilidade" element={<ProtectedRoute roles={['ACCOUNTANT']}><AccountingPage /></ProtectedRoute>} />
         <Route path="/gestor" element={<ProtectedRoute roles={['ADMIN', 'MANAGER']}><MapPage /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>

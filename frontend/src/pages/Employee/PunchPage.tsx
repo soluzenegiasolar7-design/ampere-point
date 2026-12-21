@@ -10,6 +10,7 @@ import { useSocket } from '../../hooks/useSocket'
 import { useGPS } from '../../hooks/useGPS'
 import { useCamera } from '../../hooks/useCamera'
 import SignaturesSection from './SignaturesSection'
+import MyVacationSection from './MyVacationSection'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
@@ -124,7 +125,7 @@ export default function PunchPage() {
   const [adjustForm, setAdjustForm] = useState({ date: '', punchType: 'ENTRADA', requestedTime: '', reason: '' })
   const [adjustLoading, setAdjustLoading] = useState(false)
   const [myAbsences, setMyAbsences] = useState<any[]>([])
-  const [atestadoForm, setAtestadoForm] = useState({ date: '', reason: '' })
+  const [atestadoForm, setAtestadoForm] = useState({ date: '', endDate: '', reason: '' })
   const [atestadoFile, setAtestadoFile] = useState<File | null>(null)
   const [atestadoLoading, setAtestadoLoading] = useState(false)
   const atestadoInputRef = useRef<HTMLInputElement>(null)
@@ -376,6 +377,10 @@ export default function PunchPage() {
 
   const submitAtestado = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (atestadoForm.endDate && atestadoForm.endDate < atestadoForm.date) {
+      showToast('error', 'A data final não pode ser antes da inicial')
+      return
+    }
     if (!atestadoFile) {
       showToast('error', 'Anexe a foto ou o PDF do atestado')
       return
@@ -388,12 +393,13 @@ export default function PunchPage() {
     try {
       const fd = new FormData()
       fd.append('date', atestadoForm.date)
+      if (atestadoForm.endDate && atestadoForm.endDate !== atestadoForm.date) fd.append('endDate', atestadoForm.endDate)
       fd.append('type', 'ATESTADO')
       if (atestadoForm.reason) fd.append('reason', atestadoForm.reason)
       fd.append('attachment', atestadoFile)
       await api.post('/api/absences', fd)
       showToast('success', 'Atestado enviado! Aguarde a análise do gestor.')
-      setAtestadoForm({ date: '', reason: '' })
+      setAtestadoForm({ date: '', endDate: '', reason: '' })
       setAtestadoFile(null)
       if (atestadoInputRef.current) atestadoInputRef.current.value = ''
       const r = await api.get('/api/absences/my')
@@ -684,14 +690,25 @@ export default function PunchPage() {
                       <Paperclip size={13} /> Enviar Atestado
                     </p>
                     <form onSubmit={submitAtestado} className="space-y-3">
-                      <div>
-                        <label className="text-xs text-slate-500 block mb-1.5">Data do atestado *</label>
-                        <input
-                          type="date" required
-                          value={atestadoForm.date}
-                          onChange={e => setAtestadoForm(f => ({ ...f, date: e.target.value }))}
-                          className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors"
-                        />
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-xs text-slate-500 block mb-1.5">Primeiro dia *</label>
+                          <input
+                            type="date" required
+                            value={atestadoForm.date}
+                            onChange={e => { const v = e.target.value; setAtestadoForm(f => ({ ...f, date: v, endDate: !f.endDate || f.endDate < v ? v : f.endDate })) }}
+                            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs text-slate-500 block mb-1.5">Último dia</label>
+                          <input
+                            type="date"
+                            value={atestadoForm.endDate} min={atestadoForm.date || undefined}
+                            onChange={e => setAtestadoForm(f => ({ ...f, endDate: e.target.value }))}
+                            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors"
+                          />
+                        </div>
                       </div>
                       <div>
                         <label className="text-xs text-slate-500 block mb-1.5">Foto ou PDF do atestado *</label>
@@ -724,7 +741,7 @@ export default function PunchPage() {
                           <div key={a.id} className="flex items-center justify-between bg-slate-100 rounded-lg px-3 py-2">
                             <div className="min-w-0">
                               <p className="text-xs text-slate-600">
-                                {a.type === 'ATESTADO' ? 'Atestado' : a.type === 'FALTA' ? 'Falta' : 'Abonada'} · {new Date(a.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
+                                {a.type === 'ATESTADO' ? 'Atestado' : a.type === 'FALTA' ? 'Falta' : 'Abonada'} · {new Date(a.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}{a.endDate ? ` a ${new Date(a.endDate).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}` : ''}
                               </p>
                               {a.reviewNote && <p className="text-xs text-slate-500 truncate">Gestor: {a.reviewNote}</p>}
                             </div>
@@ -796,6 +813,9 @@ export default function PunchPage() {
             </div>
           )}
         </Card>
+
+        {/* Férias (saldo CLT) */}
+        <MyVacationSection />
 
         {/* Assinaturas (holerite e espelho de ponto) */}
         <SignaturesSection />

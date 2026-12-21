@@ -109,7 +109,10 @@ async function loadPeriod(userId: string, startKey: string, endKey: string) {
       select: { id: true, type: true, timestamp: true, latitude: true, longitude: true, accuracy: true, photoUrl: true },
       orderBy: { timestamp: 'asc' },
     }),
-    prisma.absence.findMany({ where: { userId, status: 'APPROVED', date: { gte: startDate, lte: endDate } }, select: { date: true, type: true } }),
+    prisma.absence.findMany({
+      where: { userId, status: 'APPROVED', date: { lte: endDate }, OR: [{ endDate: { gte: startDate } }, { endDate: null, date: { gte: startDate } }] },
+      select: { date: true, endDate: true, type: true },
+    }),
     prisma.dayOff.findMany({ where: { userId, status: 'APPROVED', date: { gte: startDate, lte: endDate } }, select: { date: true } }),
     prisma.vacation.findMany({
       where: { userId, status: 'APPROVED', startDate: { lte: endDate }, endDate: { gte: startDate } },
@@ -136,7 +139,10 @@ async function loadPeriod(userId: string, startKey: string, endKey: string) {
     for (let k = calendarDayKey(v.startDate); k <= last; k = addDays(k, 1)) leave.set(k, 'Férias')
   }
   for (const d of dayOffs) leave.set(calendarDayKey(d.date), 'Folga')
-  for (const a of absences) leave.set(calendarDayKey(a.date), ABSENCE_LABEL[a.type] ?? 'Ausência')
+  for (const a of absences) {
+    const last = calendarDayKey(a.endDate ?? a.date)
+    for (let k = calendarDayKey(a.date); k <= last; k = addDays(k, 1)) leave.set(k, ABSENCE_LABEL[a.type] ?? 'Ausência')
+  }
 
   // pontos lançados/alterados por solicitação de ajuste aprovada
   const adjustedPunch = new Set(adjustments.map(a => `${calendarDayKey(a.date)}|${a.punchType}`))

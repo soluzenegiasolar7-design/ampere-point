@@ -11,6 +11,7 @@ enum UserRole {
   ADMIN
   MANAGER
   EMPLOYEE
+  ACCOUNTANT // contabilidade: só a aba Férias
 }
 
 enum PunchType {
@@ -81,6 +82,7 @@ model User {
   hireDate        DateTime?
   birthDate       DateTime?
   terminationDate DateTime?
+  jobTitle        String?
   contractHours   Float            @default(8.0)
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
@@ -94,6 +96,7 @@ model User {
   timeAdjustments TimeAdjustment[]
   hourBankEntries HourBankEntry[]
   punchAudits     PunchAudit[]
+  vacationPeriods VacationPeriod[]
 
   @@map("users")
 }
@@ -136,27 +139,27 @@ model GpsLog {
 }
 
 model WorkDay {
-  id                       String     @id @default(uuid())
-  userId                   String
-  user                     User       @relation(fields: [userId], references: [id])
-  date                     DateTime
-  totalKm                  Float      @default(0)
-  totalMinutes             Int        @default(0)
-  status                   WorkStatus @default(PENDENTE)
-  odometerKm               Float?
-  odometerPhotoData        Bytes?
-  odometerPhotoUrl         String?
-  odometerKmEntrada        Float?
-  odometerPhotoDataEntrada Bytes?
-  odometerPhotoUrlEntrada  String?
-  odometerKmSaidaAlmoco        Float?
-  odometerPhotoDataSaidaAlmoco Bytes?
-  odometerPhotoUrlSaidaAlmoco  String?
+  id                             String     @id @default(uuid())
+  userId                         String
+  user                           User       @relation(fields: [userId], references: [id])
+  date                           DateTime
+  totalKm                        Float      @default(0)
+  totalMinutes                   Int        @default(0)
+  status                         WorkStatus @default(PENDENTE)
+  odometerKm                     Float?
+  odometerPhotoData              Bytes?
+  odometerPhotoUrl               String?
+  odometerKmEntrada              Float?
+  odometerPhotoDataEntrada       Bytes?
+  odometerPhotoUrlEntrada        String?
+  odometerKmSaidaAlmoco          Float?
+  odometerPhotoDataSaidaAlmoco   Bytes?
+  odometerPhotoUrlSaidaAlmoco    String?
   odometerKmRetornoAlmoco        Float?
   odometerPhotoDataRetornoAlmoco Bytes?
   odometerPhotoUrlRetornoAlmoco  String?
-  createdAt                DateTime   @default(now())
-  updatedAt                DateTime   @updatedAt
+  createdAt                      DateTime   @default(now())
+  updatedAt                      DateTime   @updatedAt
 
   @@unique([userId, date])
   @@map("work_days")
@@ -200,6 +203,8 @@ model Absence {
   userId         String
   user           User          @relation(fields: [userId], references: [id])
   date           DateTime
+  // último dia do atestado/ausência (null = um dia só, igual a date)
+  endDate        DateTime?
   type           AbsenceType   @default(FALTA)
   reason         String?
   attachmentData Bytes?
@@ -216,17 +221,18 @@ model Absence {
 }
 
 model Vacation {
-  id         String        @id @default(uuid())
-  userId     String
-  user       User          @relation(fields: [userId], references: [id])
-  startDate  DateTime
-  endDate    DateTime
-  notes      String?
-  status     RequestStatus @default(PENDING)
-  reviewedBy String?
-  reviewedAt DateTime?
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
+  id          String               @id @default(uuid())
+  userId      String
+  user        User                 @relation(fields: [userId], references: [id])
+  startDate   DateTime
+  endDate     DateTime
+  notes       String?
+  status      RequestStatus        @default(PENDING)
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  installment VacationInstallment?
 
   @@map("vacations")
 }
@@ -384,4 +390,44 @@ model SignedDocument {
   @@unique([userId, kind, month, year])
   @@index([year, month])
   @@map("signed_documents")
+}
+
+// Controle de férias CLT: um período aquisitivo de 12 meses e as férias que ele gera
+model VacationPeriod {
+  id               String                @id @default(uuid())
+  userId           String
+  user             User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  acqStart         DateTime              @db.Date
+  acqEnd           DateTime              @db.Date
+  absences         Int                   @default(0) // faltas injustificadas no aquisitivo (art. 130)
+  alreadyTaken     Int                   @default(0) // dias gozados antes de entrar no sistema
+  abono            Int                   @default(0) // dias vendidos (até 1/3)
+  abonoRequestedAt DateTime?             @db.Date
+  notes            String?
+  installments     VacationInstallment[]
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@unique([userId, acqStart])
+  @@map("vacation_periods")
+}
+
+// Cada parte das férias (até 3), ligada ao registro de férias (Vacation) do funcionário
+model VacationInstallment {
+  id                   String         @id @default(uuid())
+  periodId             String
+  period               VacationPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  start                DateTime       @db.Date
+  days                 Int
+  approved             Boolean        @default(false)
+  accountingNotifiedAt DateTime?      @db.Date
+  employeeNotifiedAt   DateTime?      @db.Date
+  paidAt               DateTime?      @db.Date
+  vacationId           String?        @unique
+  vacation             Vacation?      @relation(fields: [vacationId], references: [id], onDelete: SetNull)
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  @@index([periodId])
+  @@map("vacation_installments")
 }

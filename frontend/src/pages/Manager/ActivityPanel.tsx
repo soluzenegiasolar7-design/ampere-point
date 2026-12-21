@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, Inbox, Clock, TrendingUp, FileText, CalendarDays, ShieldCheck, UserCog, Filter } from 'lucide-react'
+import { Activity, Inbox, Clock, TrendingUp, FileText, CalendarDays, ShieldCheck, UserCog, Filter, Palmtree } from 'lucide-react'
 import { api } from '../../services/api'
 import { Button } from '../../components/ui/Button'
 import { Spinner } from '../../components/ui/Spinner'
@@ -19,6 +19,7 @@ const CATEGORIES: Record<string, { label: string; icon: React.ReactNode; cls: st
   HOLERITE: { label: 'Holerites', icon: <FileText size={14} />, cls: 'bg-slate-100 text-slate-700 border-slate-200' },
   FERIADO: { label: 'Feriados', icon: <CalendarDays size={14} />, cls: 'bg-purple-50 text-purple-700 border-purple-200' },
   AUDITORIA: { label: 'Auditoria', icon: <ShieldCheck size={14} />, cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  FERIAS: { label: 'Férias', icon: <Palmtree size={14} />, cls: 'bg-sky-50 text-sky-800 border-sky-200' },
   CADASTRO: { label: 'Cadastro', icon: <UserCog size={14} />, cls: 'bg-slate-100 text-slate-700 border-slate-200' },
 }
 

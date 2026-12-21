@@ -20,7 +20,7 @@ export default function LoginPage() {
     try {
       await login(email, password)
       const role = useAuthStore.getState().user?.role
-      navigate(role === 'EMPLOYEE' ? '/ponto' : '/gestor', { replace: true })
+      navigate(role === 'EMPLOYEE' ? '/ponto' : role === 'ACCOUNTANT' ? '/contabilidade' : '/gestor', { replace: true })
     } catch (err: any) {
       const status = err?.response?.status
       if (status === 401 || status === 400) {

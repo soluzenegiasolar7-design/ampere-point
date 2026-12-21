@@ -22,6 +22,7 @@ import holidaysRouter from './modules/holidays/holidays.router'
 import activitiesRouter from './modules/activities/activities.router'
 import signaturesRouter from './modules/signatures/signatures.router'
 import dashboardRouter from './modules/dashboard/dashboard.router'
+import feriasRouter from './modules/ferias/ferias.router'
 
 const app = express()
 // Railway fica na frente como proxy: sem isso todos os celulares aparecem com o mesmo IP
@@ -39,7 +40,12 @@ app.use(cors({
   credentials: true,
 }))
 
-const globalLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false })
+// As fotos das batidas ficam fora da cota: o Histórico carrega uma por batida e um mês já passa de 100
+const PHOTO_ROUTE = /^\/api\/time-entries\/(odometer-)?photo\//
+const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false,
+  skip: (req) => req.method === 'GET' && PHOTO_ROUTE.test(req.path),
+})
 app.use(globalLimiter)
 
 app.use(express.json({ limit: '15mb' }))
@@ -62,6 +68,7 @@ app.use('/api/holidays', holidaysRouter)
 app.use('/api/activities', activitiesRouter)
 app.use('/api/signatures', signaturesRouter)
 app.use('/api/dashboard', dashboardRouter)
+app.use('/api/ferias', feriasRouter)
 
 app.use(errorHandler)
 

@@ -8,6 +8,7 @@ import { Spinner } from '../../components/ui/Spinner'
 import { HourBankList } from '../../components/shared/HourBankList'
 import HolidaysPanel from './HolidaysPanel'
 import SignaturesPanel from './SignaturesPanel'
+import VacationRuleCheck from '../Ferias/VacationRuleCheck'
 
 type HRTab = 'holerites' | 'ausencias' | 'ferias' | 'folgas' | 'ajustes' | 'banco' | 'feriados' | 'assinaturas'
 
@@ -56,6 +57,10 @@ export default function HRPanel({ employees }: Props) {
   const [absences, setAbsences] = useState<any[]>([])
   const [absUserId, setAbsUserId] = useState('')
   const [absDate, setAbsDate] = useState('')
+  const [absEnd, setAbsEnd] = useState('')
+  const [absFile, setAbsFile] = useState<File | null>(null)
+  const [absMsg, setAbsMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [absSaving, setAbsSaving] = useState(false)
   const [absType, setAbsType] = useState('FALTA')
   const [absReason, setAbsReason] = useState('')
 
@@ -147,10 +152,28 @@ export default function HRPanel({ employees }: Props) {
 
   async function createAbsence(e: React.FormEvent) {
     e.preventDefault()
+    setAbsMsg(null)
+    if (absEnd && absEnd < absDate) { setAbsMsg({ ok: false, text: 'A data final não pode ser antes da inicial' }); return }
+    if (absFile && absFile.size > 10 * 1024 * 1024) { setAbsMsg({ ok: false, text: 'Arquivo muito grande (máximo 10 MB)' }); return }
+    setAbsSaving(true)
     try {
-      await api.post('/api/absences', { userId: absUserId, date: absDate, type: absType, reason: absReason || undefined })
-      setAbsDate(''); setAbsReason(''); loadTab()
-    } catch {}
+      const fd = new FormData()
+      fd.append('userId', absUserId)
+      fd.append('date', absDate)
+      if (absEnd && absEnd !== absDate) fd.append('endDate', absEnd)
+      fd.append('type', absType)
+      if (absReason) fd.append('reason', absReason)
+      if (absFile) fd.append('attachment', absFile)
+      const { data } = await api.post('/api/absences', fd)
+      const label = ABSENCE_LABEL[absType] ?? absType
+      const just = absType !== 'FALTA' ? ` · ${data.scheduledDays} dia(s) da escala justificado(s)` : ''
+      setAbsMsg({ ok: true, text: `${label} lançado: ${data.calendarDays} dia(s)${just}` })
+      setAbsDate(''); setAbsEnd(''); setAbsReason(''); setAbsFile(null)
+      const inp = document.getElementById('abs-file') as HTMLInputElement | null; if (inp) inp.value = ''
+      loadTab()
+    } catch (err: any) {
+      setAbsMsg({ ok: false, text: err?.response?.data?.error ?? 'Não foi possível lançar' })
+    } finally { setAbsSaving(false) }
   }
 
   async function createVacation(e: React.FormEvent) {
@@ -326,7 +349,7 @@ export default function HRPanel({ employees }: Props) {
         <div className="space-y-4">
           <form onSubmit={createAbsence} className="bg-slate-50 rounded-xl p-4 space-y-3">
             <p className="text-sm font-semibold text-slate-900">Lançar Ausência</p>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className={labelCls}>Funcionário</label>
                 <select value={absUserId} onChange={e => setAbsUserId(e.target.value)} className={inputCls} required>
@@ -334,7 +357,6 @@ export default function HRPanel({ employees }: Props) {
                   {employees.map(emp => <option key={emp.id} value={emp.id}>{emp.name}</option>)}
                 </select>
               </div>
-              <div><label className={labelCls}>Data</label><input type="date" value={absDate} onChange={e => setAbsDate(e.target.value)} className={inputCls} required /></div>
               <div>
                 <label className={labelCls}>Tipo</label>
                 <select value={absType} onChange={e => setAbsType(e.target.value)} className={inputCls}>
@@ -343,16 +365,25 @@ export default function HRPanel({ employees }: Props) {
                   <option value="ABONADA">Abonada</option>
                 </select>
               </div>
+              <div><label className={labelCls}>Data inicial</label><input type="date" value={absDate} onChange={e => { setAbsDate(e.target.value); if (!absEnd || absEnd < e.target.value) setAbsEnd(e.target.value) }} className={inputCls} required /></div>
+              <div><label className={labelCls}>Data final</label><input type="date" value={absEnd} min={absDate || undefined} onChange={e => setAbsEnd(e.target.value)} className={inputCls} /></div>
+            </div>
+            <div>
+              <label className={labelCls}>Atestado / documento (foto ou PDF, opcional)</label>
+              <input id="abs-file" type="file" accept="image/*,application/pdf" onChange={e => setAbsFile(e.target.files?.[0] ?? null)}
+                className="w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-orange-50 file:px-3 file:py-2 file:text-orange-700 file:font-semibold" />
             </div>
             <input type="text" placeholder="Motivo (opcional)" value={absReason} onChange={e => setAbsReason(e.target.value)} className={inputCls} />
-            <Button type="submit" size="sm">Lançar</Button>
+            {absType !== 'FALTA' && <p className="text-xs text-slate-500">Os dias da escala (seg. a sex., fora feriados) dentro do período ficam justificados e não contam como horas devedoras.</p>}
+            {absMsg && <p className={`text-xs ${absMsg.ok ? 'text-green-700' : 'text-red-600'}`}>{absMsg.text}</p>}
+            <Button type="submit" size="sm" loading={absSaving}>Lançar</Button>
           </form>
           <div className="space-y-2">
             {absences.map((a: any) => (
               <div key={a.id} className="flex items-center justify-between bg-slate-50 rounded-xl p-3">
                 <div>
                   <p className="text-sm font-medium text-slate-900">{a.user?.name}</p>
-                  <p className="text-xs text-slate-500">{fmtDate(a.date)} · {ABSENCE_LABEL[a.type] ?? a.type}{a.reason ? ` · ${a.reason}` : ''}</p>
+                  <p className="text-xs text-slate-500">{fmtDate(a.date)}{a.endDate ? ` a ${fmtDate(a.endDate)}` : ''} · {ABSENCE_LABEL[a.type] ?? a.type}{a.reason ? ` · ${a.reason}` : ''}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   {a.attachmentName && (
@@ -396,10 +427,11 @@ export default function HRPanel({ employees }: Props) {
           </form>
           <div className="space-y-2">
             {vacations.map((v: any) => (
-              <div key={v.id} className="flex items-center justify-between bg-slate-50 rounded-xl p-3">
+              <div key={v.id} className="flex items-start justify-between gap-3 bg-slate-50 rounded-xl p-3">
                 <div>
                   <p className="text-sm font-medium text-slate-900">{v.user?.name}</p>
                   <p className="text-xs text-slate-500">{fmtDate(v.startDate)} → {fmtDate(v.endDate)}{v.notes ? ` · ${v.notes}` : ''}</p>
+                  {v.status === 'PENDING' && <VacationRuleCheck vacationId={v.id} />}
                 </div>
                 <div className="flex items-center gap-2">
                   {statusBadge(v.status)}

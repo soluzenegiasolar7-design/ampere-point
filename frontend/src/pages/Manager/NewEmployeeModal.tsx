@@ -58,7 +58,7 @@ export default function NewEmployeeModal({ onClose, onCreated }: Props) {
           <Input label="E-mail *" type="email" placeholder="joao@ampere.com" value={form.email} onChange={e => set('email', e.target.value)} required />
           <Input label="Senha inicial *" type="password" placeholder="Mínimo 6 caracteres" minLength={6} value={form.password} onChange={e => set('password', e.target.value)} required />
           <div className="grid grid-cols-2 gap-3">
-            <div><label className={labelCls}>Função</label><select value={form.role} onChange={e => set('role', e.target.value)} className={selectCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option><option value="ADMIN">Admin</option></select></div>
+            <div><label className={labelCls}>Função</label><select value={form.role} onChange={e => set('role', e.target.value)} className={selectCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option><option value="ADMIN">Admin</option><option value="ACCOUNTANT">Contabilidade (só férias)</option></select></div>
             <div><label className={labelCls}>Unidade</label><select value={form.unit} onChange={e => set('unit', e.target.value)} className={selectCls}><option value="Natal">Natal</option><option value="Caruaru">Caruaru</option></select></div>
           </div>
           <Input label="Telefone" placeholder="(84) 99999-9999" value={form.phone} onChange={e => set('phone', e.target.value)} />

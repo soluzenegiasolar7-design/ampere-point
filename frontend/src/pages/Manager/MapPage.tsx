@@ -7,7 +7,7 @@ import {
   ChevronLeft, ChevronRight, Search, Download, UserPlus,
   Edit2, UserX, UserCheck, RefreshCw, MapPin, Navigation,
   Camera, Car, FileText, Copy, CheckCircle2, AlertCircle, X, Briefcase,
-  LayoutDashboard, ShieldCheck, Activity
+  LayoutDashboard, ShieldCheck, Activity, Palmtree
 } from 'lucide-react'
 import { useLocationStore } from '../../stores/location.store'
 import { useSocket } from '../../hooks/useSocket'
@@ -18,6 +18,7 @@ import HRPanel from './HRPanel'
 import DashboardPage from './DashboardPage'
 import AuditPanel from './AuditPanel'
 import ActivityPanel from './ActivityPanel'
+import FeriasModule from '../Ferias/FeriasModule'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { Button } from '../../components/ui/Button'
@@ -55,7 +56,7 @@ const PUNCH_BADGE_VARIANT: Record<string, 'success' | 'warning' | 'info' | 'dang
   ENTRADA: 'success', SAIDA_ALMOCO: 'warning', RETORNO_ALMOCO: 'info', SAIDA: 'danger',
 }
 
-type Tab = 'dashboard' | 'mapa' | 'funcionarios' | 'pontos' | 'historico' | 'rastreamento' | 'rh' | 'auditoria' | 'atividades'
+type Tab = 'dashboard' | 'mapa' | 'funcionarios' | 'pontos' | 'historico' | 'rastreamento' | 'rh' | 'ferias' | 'auditoria' | 'atividades'
 type UnitFilter = 'all' | 'Natal' | 'Caruaru'
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
@@ -66,6 +67,7 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: 'historico',    label: 'Histórico',     icon: <History size={18} /> },
   { id: 'rastreamento', label: 'Rastreamento',  icon: <Radio size={18} /> },
   { id: 'rh',           label: 'RH',            icon: <Briefcase size={18} /> },
+  { id: 'ferias',       label: 'Férias',        icon: <Palmtree size={18} /> },
   { id: 'auditoria',    label: 'Auditoria',     icon: <ShieldCheck size={18} /> },
   { id: 'atividades',   label: 'Atividades',    icon: <Activity size={18} /> },
 ]
@@ -161,6 +163,7 @@ export default function MapPage() {
   const [histPunches, setHistPunches] = useState<any[]>([])
   const [histTrail, setHistTrail] = useState<[number, number][] | null>(null)
   const [histSummary, setHistSummary] = useState<any>(null)
+  const [histError, setHistError] = useState('')
   const [histLoading, setHistLoading] = useState(false)
   const [pdfLoading, setPdfLoading] = useState(false)
 
@@ -227,7 +230,7 @@ export default function MapPage() {
 
   const loadHistorico = async () => {
     if (!histEmployee) return
-    setHistLoading(true); setHistTrail(null); setHistPunches([]); setHistSummary(null)
+    setHistLoading(true); setHistTrail(null); setHistPunches([]); setHistSummary(null); setHistError('')
     try {
       const params = `dateFrom=${histDateFrom}&dateTo=${histDateTo}`
       const [pRes, tRes, sRes] = await Promise.all([
@@ -237,9 +240,18 @@ export default function MapPage() {
       ])
       setHistPunches(pRes.data)
       setHistSummary(sRes.data)
+      if (pRes.data.some((p: any) => !p.address && p.latitude && p.longitude)) {
+        api.post(`/api/time-entries/user/${histEmployee}/addresses`, { dateFrom: histDateFrom, dateTo: histDateTo }, { timeout: 60000 })
+          .then(({ data }) => setHistPunches(prev => prev.map((p: any) => data[p.id] ? { ...p, address: data[p.id] } : p)))
+          .catch(() => { /* fica sem endereço */ })
+      }
       const raw: [number, number][] = tRes.data.map((p: any) => [p.latitude, p.longitude])
       const snapped = raw.length >= 2 ? await snapToRoads(raw) : raw
       setHistTrail(snapped.length ? snapped : null)
+    } catch (e: any) {
+      setHistError(e?.response?.status === 429
+        ? 'Muitas buscas seguidas. Aguarde alguns minutos e tente de novo.'
+        : (e?.response?.data?.error ?? 'Não foi possível carregar o histórico.'))
     } finally { setHistLoading(false) }
   }
 
@@ -342,19 +354,17 @@ export default function MapPage() {
       const standardMin = histSummary.workDays * 480
       const extraMin    = Math.max(0, histSummary.totalMinutes - standardMin)
 
+      // O servidor busca e grava o endereço de cada local (uma consulta por local, reaproveitada depois)
       const addressMap: Record<string, string> = {}
-      for (const p of histPunches) {
-        if (p.address) { addressMap[p.id] = p.address; continue }
-        if (!p.latitude || !p.longitude) continue
+      for (const p of histPunches) if (p.address) addressMap[p.id] = p.address
+      if (histPunches.some((p: any) => !p.address && p.latitude && p.longitude)) {
         try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${p.latitude}&lon=${p.longitude}&accept-language=pt-BR`,
-            { headers: { 'User-Agent': 'AmperePoint/1.0' }, signal: AbortSignal.timeout(5000) }
-          )
-          if (res.ok) { const json = await res.json() as { display_name?: string }; if (json.display_name) addressMap[p.id] = json.display_name }
-        } catch { /* skip */ }
-        await new Promise(r => setTimeout(r, 1100))
+          const { data } = await api.post(`/api/time-entries/user/${histEmployee}/addresses`, { dateFrom: histDateFrom, dateTo: histDateTo }, { timeout: 60000 })
+          Object.assign(addressMap, data)
+          setHistPunches(prev => prev.map((p: any) => data[p.id] ? { ...p, address: data[p.id] } : p))
+        } catch { /* segue com as coordenadas */ }
       }
+      for (const p of histPunches) if (!addressMap[p.id] && p.latitude && p.longitude) addressMap[p.id] = `${Number(p.latitude).toFixed(5)}, ${Number(p.longitude).toFixed(5)}`
 
       const fetchPhotoB64 = async (url: string): Promise<string | null> => {
         try {
@@ -751,7 +761,7 @@ export default function MapPage() {
                       <p className="text-xs text-slate-500 truncate">{emp.email}</p>
                       <div className="flex items-center gap-2 mt-2">
                         {emp.unit && <Badge variant="default">{emp.unit}</Badge>}
-                        <Badge variant="warning">{emp.role === 'ADMIN' ? 'Admin' : 'Gestor'}</Badge>
+                        <Badge variant="warning">{emp.role === 'ADMIN' ? 'Admin' : emp.role === 'ACCOUNTANT' ? 'Contabilidade' : 'Gestor'}</Badge>
                       </div>
                     </div>
                   ))}
@@ -767,7 +777,7 @@ export default function MapPage() {
                   {showInactive && inactiveEmployees.map(emp => (
                     <div key={emp.id} className="bg-white border border-slate-200 rounded-xl p-3 mb-2 opacity-60">
                       <p className="text-sm text-slate-500 font-medium">{emp.name}</p>
-                      <p className="text-xs text-slate-600 truncate mb-2">{emp.email}{emp.role !== 'EMPLOYEE' ? ` · ${emp.role === 'ADMIN' ? 'Admin' : 'Gestor'}` : ''}</p>
+                      <p className="text-xs text-slate-600 truncate mb-2">{emp.email}{emp.role !== 'EMPLOYEE' ? ` · ${emp.role === 'ADMIN' ? 'Admin' : emp.role === 'ACCOUNTANT' ? 'Contabilidade' : 'Gestor'}` : ''}</p>
                       <Button size="sm" variant="ghost" onClick={() => reactivateEmp(emp)}>
                         <UserCheck size={13} /> Reativar
                       </Button>
@@ -818,7 +828,7 @@ export default function MapPage() {
                     <Input label="E-mail *" type="email" placeholder="joao@ampere.com" value={empForm.email} onChange={e => setEmpForm(f => ({ ...f, email: e.target.value }))} required />
                     <Input label="Senha inicial *" type="password" placeholder="Mínimo 6 caracteres" value={empForm.password} onChange={e => setEmpForm(f => ({ ...f, password: e.target.value }))} required />
                     <div className="grid grid-cols-2 gap-3">
-                      <div><label className={labelCls}>Função</label><select value={empForm.role} onChange={e => setEmpForm(f => ({ ...f, role: e.target.value }))} className={inputCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option>{user?.role === 'ADMIN' && <option value="ADMIN">Admin</option>}</select></div>
+                      <div><label className={labelCls}>Função</label><select value={empForm.role} onChange={e => setEmpForm(f => ({ ...f, role: e.target.value }))} className={inputCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option>{user?.role === 'ADMIN' && <><option value="ADMIN">Admin</option><option value="ACCOUNTANT">Contabilidade (só férias)</option></>}</select></div>
                       <div><label className={labelCls}>Unidade</label><select value={empForm.unit} onChange={e => setEmpForm(f => ({ ...f, unit: e.target.value }))} className={inputCls}>{myUnit ? <option value={myUnit}>{myUnit}</option> : <><option value="Natal">Natal</option><option value="Caruaru">Caruaru</option></>}</select></div>
                     </div>
                     <Input label="Telefone" placeholder="(84) 99999-9999" value={empForm.phone} onChange={e => setEmpForm(f => ({ ...f, phone: e.target.value }))} />
@@ -851,7 +861,7 @@ export default function MapPage() {
                     <Input label="E-mail" value={editForm.email} disabled />
                     <Input label="Nova senha (deixe em branco para manter)" type="password" placeholder="••••••" value={editForm.password} onChange={e => setEditForm(f => ({ ...f, password: e.target.value }))} />
                     <div className="grid grid-cols-2 gap-3">
-                      <div><label className={labelCls}>Função</label><select value={editForm.role} onChange={e => setEditForm(f => ({ ...f, role: e.target.value }))} className={inputCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option>{user?.role === 'ADMIN' && <option value="ADMIN">Admin</option>}</select></div>
+                      <div><label className={labelCls}>Função</label><select value={editForm.role} onChange={e => setEditForm(f => ({ ...f, role: e.target.value }))} className={inputCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option>{user?.role === 'ADMIN' && <><option value="ADMIN">Admin</option><option value="ACCOUNTANT">Contabilidade (só férias)</option></>}</select></div>
                       <div><label className={labelCls}>Unidade</label><select value={editForm.unit} onChange={e => setEditForm(f => ({ ...f, unit: e.target.value }))} className={inputCls}>{myUnit ? <option value={myUnit}>{myUnit}</option> : <><option value="Natal">Natal</option><option value="Caruaru">Caruaru</option></>}</select></div>
                     </div>
                     <Input label="Telefone" placeholder="(84) 99999-9999" value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} />
@@ -907,7 +917,7 @@ export default function MapPage() {
                   <Card key={punch.id} className="overflow-hidden">
                     {punch.photoUrl ? (
                       <div className="cursor-zoom-in relative" onClick={() => setZoomedPhoto(photoUrl(punch.photoUrl))}>
-                        <img src={photoUrl(punch.photoUrl)} alt="Selfie" className="w-full object-cover h-44"
+                        <img src={photoUrl(punch.photoUrl)} alt="Selfie" loading="lazy" className="w-full object-cover h-44"
                           onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
                         <div className="absolute bottom-2 right-2 bg-black/60 text-slate-900 text-xs px-2 py-1 rounded-full flex items-center gap-1">
                           <Search size={11} /> Ampliar
@@ -988,7 +998,10 @@ export default function MapPage() {
               </div>
 
               <div className="flex-1 overflow-y-auto p-3">
-                {!histSummary && !histLoading && (
+                {histError && !histLoading && (
+                  <p className="text-red-600 text-sm text-center py-8 px-4">{histError}</p>
+                )}
+                {!histSummary && !histLoading && !histError && (
                   <p className="text-slate-600 text-sm text-center py-8">Selecione funcionário e período.</p>
                 )}
                 {histLoading && <div className="flex justify-center py-8"><Spinner className="text-orange-600" /></div>}
@@ -1009,7 +1022,7 @@ export default function MapPage() {
                         <Card key={punch.id} className="overflow-hidden mb-2">
                           {punch.photoUrl && (
                             <div className="cursor-zoom-in relative" onClick={() => setZoomedPhoto(photoUrl(punch.photoUrl))}>
-                              <img src={photoUrl(punch.photoUrl)} alt="Selfie" className="w-full object-cover h-24"
+                              <img src={photoUrl(punch.photoUrl)} alt="Selfie" loading="lazy" className="w-full object-cover h-24"
                                 onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
                               <div className="absolute bottom-1 right-1 bg-black/60 text-slate-900 text-xs px-1.5 py-0.5 rounded-full"><Search size={10} /></div>
                             </div>
@@ -1023,10 +1036,13 @@ export default function MapPage() {
                               <p className="text-xs text-orange-600 mb-1 flex items-center gap-1"><Car size={11} /> {punch.odometerKm} km</p>
                             )}
                             {punch.latitude != null && punch.longitude != null ? (
-                              <a href={`https://www.google.com/maps?q=${punch.latitude},${punch.longitude}`} target="_blank" rel="noreferrer"
-                                className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 transition-colors">
-                                <MapPin size={11} /> Ver no Maps
-                              </a>
+                              <>
+                                {punch.address && <p className="text-xs text-slate-700 leading-snug mb-1">{punch.address}</p>}
+                                <a href={`https://www.google.com/maps?q=${punch.latitude},${punch.longitude}`} target="_blank" rel="noreferrer"
+                                  className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 transition-colors">
+                                  <MapPin size={11} /> Ver no Maps
+                                </a>
+                              </>
                             ) : (
                               <span className="text-xs text-slate-600 flex items-center gap-1">
                                 <MapPin size={11} className="opacity-40" /> Sem localização (ponto manual)
@@ -1079,6 +1095,8 @@ export default function MapPage() {
             <HRPanel employees={employees} />
           </div>
         )}
+
+        {tab === 'ferias' && <FeriasModule />}
 
         {tab === 'auditoria' && (
           <div className="h-full overflow-y-auto p-4">

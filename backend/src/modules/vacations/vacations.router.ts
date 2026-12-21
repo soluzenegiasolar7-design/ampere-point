@@ -4,6 +4,7 @@ import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
 import { getScope, scopeUnit, assertUserInScope, filterRowsByScope, assertOwnerInScope, allowedUserIds } from '../auth/scope'
 import { prisma } from '../../config/database'
 import { activity } from '../activities/activities.service'
+import { syncFromVacation } from '../ferias/ferias.service'
 import { createVacation, listMyVacations, listAllVacations, listUserVacations, reviewVacation } from './vacations.service'
 
 const router = Router()
@@ -29,6 +30,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
       notes: data.notes,
     })
     await activity.vacationCreated(auth.userId, created.id)
+    await syncFromVacation(created.id, auth.userId).catch(err => console.error('ferias sync:', err))
     res.status(201).json(created)
   } catch (e) { next(e) }
 })
@@ -58,6 +60,7 @@ router.patch('/:id/review', requireRole('ADMIN', 'MANAGER'), async (req: Request
     await assertOwnerInScope(req, () => prisma.vacation.findUnique({ where: { id: req.params.id as string }, select: { userId: true } }))
     const result = await reviewVacation(req.params.id as string, (req as AuthRequest).userId, status as any)
     await activity.vacationReviewed((req as AuthRequest).userId, req.params.id as string)
+    await syncFromVacation(req.params.id as string, (req as AuthRequest).userId).catch(err => console.error('ferias sync:', err))
     res.json(result)
   } catch (e) { next(e) }
 })

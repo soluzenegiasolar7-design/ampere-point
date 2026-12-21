@@ -1,23 +1,54 @@
 import { prisma } from '../../config/database'
 import { AbsenceType, RequestStatus } from '@prisma/client'
 import { AppError } from '../../shared/errors/AppError'
+import { calendarKeys, dayKey, scheduledKeys } from './absence-days'
+
+const MAX_PERIOD_DAYS = 180
 
 export async function createAbsence(data: {
-  userId: string; date: Date; type: AbsenceType
+  userId: string; date: Date; endDate?: Date | null; type: AbsenceType
   reason?: string; attachmentData?: Buffer; attachmentName?: string
+  approvedBy?: string
 }) {
-  const attachmentData = data.attachmentData as unknown as Uint8Array<ArrayBuffer> | undefined
-  return prisma.absence.upsert({
-    where: { userId_date: { userId: data.userId, date: data.date } },
-    create: { userId: data.userId, date: data.date, type: data.type, reason: data.reason, attachmentData, attachmentName: data.attachmentName },
-    update: { type: data.type, reason: data.reason, attachmentData, attachmentName: data.attachmentName, status: 'PENDING' },
-    select: { id: true, userId: true, date: true, type: true, reason: true, status: true, createdAt: true },
+  const endDate = data.endDate && dayKey(data.endDate) !== dayKey(data.date) ? data.endDate : null
+  if (endDate && endDate < data.date) throw new AppError('A data final não pode ser antes da data inicial', 400)
+  if (endDate && calendarKeys(data.date, endDate).length > MAX_PERIOD_DAYS) throw new AppError(`Período máximo de ${MAX_PERIOD_DAYS} dias`, 400)
+
+  // Não pode sobrepor outra ausência do mesmo colaborador (exceto a do mesmo dia inicial, que é substituída)
+  const last = endDate ?? data.date
+  const overlap = await prisma.absence.findFirst({
+    where: {
+      userId: data.userId, status: { not: 'REJECTED' }, date: { lte: last, not: data.date },
+      OR: [{ endDate: { gte: data.date } }, { endDate: null, date: { gte: data.date } }],
+    },
+    select: { date: true, endDate: true },
   })
+  if (overlap) {
+    const fmt = (d: Date) => d.toISOString().slice(0, 10).split('-').reverse().join('/')
+    throw new AppError(`Já existe ausência lançada em ${fmt(overlap.date)}${overlap.endDate ? ' a ' + fmt(overlap.endDate) : ''} para este colaborador`, 409)
+  }
+
+  const attachmentData = data.attachmentData as unknown as Uint8Array<ArrayBuffer> | undefined
+  const review = data.approvedBy
+    ? { status: 'APPROVED' as const, reviewedBy: data.approvedBy, reviewedAt: new Date() }
+    : { status: 'PENDING' as const, reviewedBy: null, reviewedAt: null }
+  const fields = {
+    endDate, type: data.type, reason: data.reason, ...review,
+    ...(attachmentData && { attachmentData, attachmentName: data.attachmentName }),
+  }
+  const saved = await prisma.absence.upsert({
+    where: { userId_date: { userId: data.userId, date: data.date } },
+    create: { userId: data.userId, date: data.date, ...fields },
+    update: fields,
+    select: { id: true, userId: true, date: true, endDate: true, type: true, reason: true, status: true, createdAt: true },
+  })
+  const scheduled = await scheduledKeys(data.userId, data.date, endDate)
+  return { ...saved, calendarDays: calendarKeys(data.date, endDate).length, scheduledDays: scheduled.length }
 }
 
 // Nunca selecionar attachmentData nas listagens: o arquivo vai só pela rota de download.
 const listSelect = {
-  id: true, date: true, type: true, reason: true, status: true,
+  id: true, date: true, endDate: true, type: true, reason: true, status: true,
   reviewedAt: true, reviewNote: true, attachmentName: true, createdAt: true,
 } as const
 

@@ -3,7 +3,7 @@ import { prisma } from '../../config/database'
 // Registro de atividades. Gravar nunca pode derrubar a operação principal:
 // toda falha aqui é só logada no console.
 
-export type ActivityCategory = 'SOLICITACOES' | 'PONTO' | 'BANCO' | 'HOLERITE' | 'FERIADO' | 'AUDITORIA' | 'CADASTRO'
+export type ActivityCategory = 'SOLICITACOES' | 'PONTO' | 'BANCO' | 'HOLERITE' | 'FERIADO' | 'AUDITORIA' | 'CADASTRO' | 'FERIAS'
 
 const TZ = 'America/Recife'
 const PUNCH_LABEL: Record<string, string> = {
@@ -17,10 +17,10 @@ const FINDING_LABEL: Record<string, string> = {
   INTERJORNADA: 'descanso menor que 11h', HORA_EXTRA_EXCESSIVA: 'hora extra acima de 2h',
   TRABALHO_FERIADO: 'trabalho em feriado', FACULTATIVO_SEM_PONTO: 'ponto facultativo sem ponto',
 }
-const ROLE_LABEL: Record<string, string> = { ADMIN: 'administrador', MANAGER: 'gestor', EMPLOYEE: 'funcionário' }
+const ROLE_LABEL: Record<string, string> = { ADMIN: 'administrador', MANAGER: 'gestor', EMPLOYEE: 'funcionário', ACCOUNTANT: 'contabilidade' }
 const FIELD_LABEL: Record<string, string> = {
   name: 'nome', role: 'perfil', unit: 'unidade', phone: 'telefone', cpf: 'CPF', pis: 'PIS',
-  hireDate: 'data de admissão', contractHours: 'jornada contratada', whatsappApiKey: 'chave do WhatsApp',
+  hireDate: 'data de admissão', jobTitle: 'cargo', birthDate: 'data de nascimento', contractHours: 'jornada contratada', whatsappApiKey: 'chave do WhatsApp',
 }
 
 // "somente data" (meia-noite UTC)
@@ -83,14 +83,14 @@ export const activity = {
   }),
 
   absenceCreated: (actorId: string, id: string) => safe(async () => {
-    const b = await prisma.absence.findUnique({ where: { id }, select: { userId: true, date: true, type: true, reason: true } })
+    const b = await prisma.absence.findUnique({ where: { id }, select: { userId: true, date: true, endDate: true, type: true, reason: true } })
     if (!b) return
     const own = actorId === b.userId
     await logActivity({
       actorId, targetUserId: b.userId, category: 'SOLICITACOES', action: own ? 'ATESTADO_ENVIADO' : 'AUSENCIA_LANCADA', entityId: id,
       summary: own
-        ? `Enviou atestado de ${day(b.date)}${quote('motivo', b.reason)}`
-        : `Lançou ${ABSENCE_LABEL[b.type]} em ${day(b.date)}${quote('motivo', b.reason)}`,
+        ? `Enviou atestado de ${day(b.date)}${b.endDate ? ' a ' + day(b.endDate) : ''}${quote('motivo', b.reason)}`
+        : `Lançou ${ABSENCE_LABEL[b.type]} ${b.endDate ? `de ${day(b.date)} a ${day(b.endDate)}` : `em ${day(b.date)}`}${quote('motivo', b.reason)}`,
     })
   }),
 

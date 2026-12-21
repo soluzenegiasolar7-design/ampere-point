@@ -5,7 +5,7 @@ import { UserRole } from '@prisma/client'
 
 const userSelect = {
   id: true, name: true, email: true, role: true, unit: true, phone: true,
-  pis: true, cpf: true, isActive: true, hireDate: true, birthDate: true, terminationDate: true, contractHours: true, createdAt: true,
+  pis: true, cpf: true, isActive: true, hireDate: true, birthDate: true, terminationDate: true, jobTitle: true, contractHours: true, createdAt: true,
 }
 
 export async function listUsers(unit?: string, includeInactive?: boolean, includeToken?: boolean) {
@@ -19,7 +19,7 @@ export async function listUsers(unit?: string, includeInactive?: boolean, includ
 export async function createUser(data: {
   name: string; email: string; password: string
   role?: UserRole; unit?: string; phone?: string; cpf?: string; pis?: string
-  hireDate?: string; birthDate?: string | null; contractHours?: number
+  hireDate?: string; birthDate?: string | null; jobTitle?: string | null; contractHours?: number
 }) {
   const exists = await prisma.user.findUnique({ where: { email: data.email } })
   if (exists) throw new AppError('Email já cadastrado', 409)
@@ -39,7 +39,7 @@ export async function createUser(data: {
 export async function updateUser(id: string, data: Partial<{
   name: string; role: UserRole; unit: string; phone: string; cpf: string; pis: string
   isActive: boolean; password: string; hireDate: string; contractHours: number
-  birthDate: string | null; terminationDate: string | null
+  birthDate: string | null; terminationDate: string | null; jobTitle: string | null
 }>) {
   const { password, hireDate, birthDate, terminationDate, ...rest } = data as any
   const update: any = { ...rest }

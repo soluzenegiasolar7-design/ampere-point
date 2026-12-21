@@ -5,19 +5,9 @@ import { createLog } from '../gps-logs/gps-logs.service'
 import { randomUUID } from 'crypto'
 import { assertRestCompleted } from './rest-rule'
 
-export async function reverseGeocode(lat: number, lon: number): Promise<string | null> {
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&accept-language=pt-BR`,
-      { headers: { 'User-Agent': 'AmperePoint/1.0' }, signal: AbortSignal.timeout(5000) }
-    )
-    if (!res.ok) return null
-    const json = await res.json() as { display_name?: string }
-    return json.display_name ?? null
-  } catch {
-    return null
-  }
-}
+// Photon primeiro, Nominatim de reserva (ver geocode.ts)
+import { reverseGeocode } from './geocode'
+export { reverseGeocode }
 
 const SEQUENCE: PunchType[] = ['ENTRADA', 'SAIDA_ALMOCO', 'RETORNO_ALMOCO', 'SAIDA']
 

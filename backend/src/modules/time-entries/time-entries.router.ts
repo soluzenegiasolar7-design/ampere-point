@@ -8,6 +8,7 @@ import { restStatus } from './rest-rule'
 import multer from 'multer'
 import { emitTracking } from '../../socket/io'
 import { prisma } from '../../config/database'
+import { fillAddresses } from './geocode'
 
 // upload.single — mantém o comportamento original que funcionava para selfie
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
@@ -144,6 +145,20 @@ router.get('/user/:userId', requireRole('ADMIN', 'MANAGER'), async (req: Request
 })
 
 // ── Correção direta (ADMIN/MANAGER) ──
+// Preenche e grava o endereço das batidas do período (usado pelo PDF do Histórico)
+router.post('/user/:userId/addresses', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.params.userId as string
+    await assertUserInScope(req, userId)
+    const { dateFrom, dateTo } = z.object({ dateFrom: z.string(), dateTo: z.string() }).parse(req.body)
+    const entries = await prisma.timeEntry.findMany({
+      where: { userId, timestamp: { gte: new Date(dateFrom + 'T00:00:00-03:00'), lte: new Date(dateTo + 'T23:59:59.999-03:00') } },
+      select: { id: true, latitude: true, longitude: true, address: true },
+    })
+    res.json(await fillAddresses(entries))
+  } catch (e) { next(e) }
+})
+
 router.delete('/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const before = await prisma.timeEntry.findUnique({ where: { id: req.params.id as string }, select: { id: true, userId: true, type: true, timestamp: true } })

@@ -1,5 +1,6 @@
 import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
+import { justifiedKeys, dayKey } from '../absences/absence-days'
 
 const EXPIRATION_WINDOW_MONTHS = 6
 
@@ -32,13 +33,23 @@ async function calcAccrual(userId: string, from: Date, to: Date) {
   })
 
   const dailyMinutes = user.contractHours * 60
+  // dias cobertos por atestado ou falta abonada aprovados não geram horas devedoras
+  const justified = await justifiedKeys(userId, from, to)
   let totalWorkedMinutes = 0
   let totalExpectedMinutes = 0
   let workedDays = 0
+  let justifiedMinutes = 0
 
   for (const wd of workDays) {
     totalWorkedMinutes += wd.totalMinutes
-    totalExpectedMinutes += dailyMinutes
+    if (justified.has(dayKey(wd.date))) {
+      // o que faltou para a jornada fica abonado; o que passar dela continua como extra
+      const expected = Math.min(dailyMinutes, wd.totalMinutes)
+      totalExpectedMinutes += expected
+      justifiedMinutes += dailyMinutes - expected
+    } else {
+      totalExpectedMinutes += dailyMinutes
+    }
     if (wd.totalMinutes > 0) workedDays++
   }
 
@@ -47,6 +58,7 @@ async function calcAccrual(userId: string, from: Date, to: Date) {
     workedDays,
     totalWorkedMinutes,
     totalExpectedMinutes,
+    justifiedMinutes,
     accrualMinutes: totalWorkedMinutes - totalExpectedMinutes,
   }
 }
@@ -108,6 +120,8 @@ async function buildHourBankResult(userId: string, dateFrom?: string, dateTo?: s
     totalExpectedMinutes: accrual.totalExpectedMinutes,
     totalExpectedHours: +(accrual.totalExpectedMinutes / 60).toFixed(2),
     accrualMinutes: accrual.accrualMinutes,
+    justifiedMinutes: accrual.justifiedMinutes,
+    justifiedHours: +(accrual.justifiedMinutes / 60).toFixed(2),
     ledgerMinutes,
     balanceMinutes,
     balanceHours: +balanceHours.toFixed(2),
