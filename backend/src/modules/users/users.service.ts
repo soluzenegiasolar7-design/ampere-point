@@ -87,6 +87,14 @@ export async function updateUser(id: string, data: Partial<{
     if (!cur?.terminationDate) update.terminationDate = new Date()
   }
   if (data.isActive === true && terminationDate === undefined) update.terminationDate = null
+  // troca de jornada vale a partir de hoje: os dias anteriores continuam cobrados pela jornada antiga
+  if (data.contractHours !== undefined) {
+    const cur = await prisma.user.findUnique({ where: { id }, select: { contractHours: true } })
+    if (cur && cur.contractHours !== data.contractHours) {
+      update.previousContractHours = cur.contractHours
+      update.contractHoursFrom = new Date(new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T00:00:00Z')
+    }
+  }
   return prisma.user.update({
     where: { id },
     data: update,

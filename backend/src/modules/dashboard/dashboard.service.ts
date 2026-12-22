@@ -1,5 +1,5 @@
 import { prisma } from '../../config/database'
-import { holidaysForUser, dueMinutes } from '../holidays/holidays.service'
+import { holidaysForUser, dueMinutes, contractHoursOn } from '../holidays/holidays.service'
 
 // Datas de calendário (admissão, nascimento, desligamento, dia de trabalho) são
 // gravadas como meia-noite UTC do dia; por isso todas as contas aqui usam UTC.
@@ -21,7 +21,7 @@ function monthKey(d: Date) {
 type Person = {
   id: string; name: string; isActive: boolean
   hireDate: Date | null; birthDate: Date | null; terminationDate: Date | null; createdAt: Date
-  contractHours: number; workSchedule: string; unit: string | null
+  contractHours: number; previousContractHours: number | null; contractHoursFrom: Date | null; workSchedule: string; unit: string | null
 }
 
 function startOf(p: Person) {
@@ -41,7 +41,7 @@ export async function getOverview(unit?: string) {
     where: { role: 'EMPLOYEE', ...(unit ? { unit } : {}) },
     select: {
       id: true, name: true, isActive: true, hireDate: true, birthDate: true,
-      terminationDate: true, createdAt: true, contractHours: true, workSchedule: true, unit: true,
+      terminationDate: true, createdAt: true, contractHours: true, previousContractHours: true, contractHoursFrom: true, workSchedule: true, unit: true,
     },
   })
   const { y, m, day } = todayBrt()
@@ -97,7 +97,8 @@ export async function getOverview(unit?: string) {
   for (const d of days) {
     const hol = holidaysByUnit.get(unitOf.get(d.userId) ?? '')!
     const pp = personOf.get(d.userId)
-    const due = dueMinutes(d.date.toISOString().slice(0, 10), hol, pp?.workSchedule, pp?.contractHours ?? 8)
+    const key = d.date.toISOString().slice(0, 10)
+    const due = dueMinutes(key, hol, pp?.workSchedule, pp ? contractHoursOn(key, pp) : 8)
     const extra = d.totalMinutes - due
     if (extra > 0) {
       const k = monthKey(d.date)

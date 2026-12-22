@@ -1,7 +1,7 @@
 import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
 import { justifiedKeys, dayKey } from '../absences/absence-days'
-import { holidaysForUser, dueMinutes } from '../holidays/holidays.service'
+import { holidaysForUser, dueMinutes, contractHoursOn } from '../holidays/holidays.service'
 
 const EXPIRATION_WINDOW_MONTHS = 6
 
@@ -27,7 +27,7 @@ function monthsAgo(n: number) {
 async function calcAccrual(userId: string, from: Date, to: Date) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, contractHours: true, workSchedule: true, unit: true, hireDate: true },
+    select: { id: true, name: true, contractHours: true, previousContractHours: true, contractHoursFrom: true, workSchedule: true, unit: true, hireDate: true },
   })
   if (!user) return null
 
@@ -48,7 +48,7 @@ async function calcAccrual(userId: string, from: Date, to: Date) {
   const today = todayKeyBrt()
   for (const wd of workDays) {
     totalWorkedMinutes += wd.totalMinutes
-    const fullDue = dueMinutes(dayKey(wd.date), holidays, user.workSchedule, user.contractHours)
+    const fullDue = dueMinutes(dayKey(wd.date), holidays, user.workSchedule, contractHoursOn(dayKey(wd.date), user))
     // o dia de hoje ainda em andamento só cobra o que já foi trabalhado: a jornada inteira entra quando bater a saída
     const due = dayKey(wd.date) === today && wd.status === 'EM_SERVICO' ? Math.min(fullDue, wd.totalMinutes) : fullDue
     if (due === 0) {
@@ -167,12 +167,12 @@ export async function syncDayOffDebit(dayOffId: string, userId: string, date: Da
   await prisma.hourBankEntry.deleteMany({ where: { reference: dayOffId, type: 'DAYOFF_DEBIT' } })
   if (!approved) return
 
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { contractHours: true, workSchedule: true, unit: true } })
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { contractHours: true, previousContractHours: true, contractHoursFrom: true, workSchedule: true, unit: true } })
   if (!user) return
 
   // folga em dia que a escala já não cobra (sábado no 5x2, domingo, feriado) não tira horas do banco
   const holidays = await holidaysForUser(user.unit, date, date)
-  const due = dueMinutes(dayKey(date), holidays, user.workSchedule, user.contractHours)
+  const due = dueMinutes(dayKey(date), holidays, user.workSchedule, contractHoursOn(dayKey(date), user))
   if (due <= 0) return
 
   await prisma.hourBankEntry.create({

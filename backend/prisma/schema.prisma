@@ -85,6 +85,9 @@ model User {
   terminationDate DateTime?
   jobTitle        String?
   contractHours   Float            @default(8.0)
+  // jornada anterior, válida para os dias antes de contractHoursFrom (troca de jornada sem recalcular o passado)
+  previousContractHours Float?
+  contractHoursFrom     DateTime?
   workSchedule    String           @default("5x2")
   registration    String?
   gender          String?

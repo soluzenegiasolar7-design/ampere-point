@@ -68,6 +68,15 @@ export function isScheduledDay(key: string, holidays: Map<string, HolidayInfo>, 
 export const HOLIDAY_LABEL: Record<HolidayType, string> = {
   FERIADO: 'Feriado', FACULTATIVO: 'Ponto facultativo', DIA_UTIL: 'Dia útil combinado',
 }
+// jornada (em horas) válida num dia: antes de contractHoursFrom vale a jornada anterior
+export function contractHoursOn(
+  key: string,
+  u: { contractHours: number; previousContractHours?: number | null; contractHoursFrom?: Date | null },
+) {
+  if (u.contractHoursFrom && u.previousContractHours != null && key < u.contractHoursFrom.toISOString().slice(0, 10)) return u.previousContractHours
+  return u.contractHours
+}
+
 export async function holidaysForUser(unit: string | null, start: Date, end: Date) {
   const rows = await prisma.holiday.findMany({
     where: { date: { gte: start, lte: end }, OR: [{ unit: null }, ...(unit ? [{ unit }] : [])] },
