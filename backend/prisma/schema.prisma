@@ -42,6 +42,7 @@ enum AbsenceType {
 enum HolidayType {
   FERIADO
   FACULTATIVO
+  DIA_UTIL // sábado/domingo trabalhado por combinação: cobra a jornada normal
 }
 
 enum AuditStatus {

@@ -1,6 +1,6 @@
 import { AuditSeverity, PunchType } from '@prisma/client'
 import { prisma } from '../../config/database'
-import { holidaysForUser } from '../holidays/holidays.service'
+import { holidaysForUser, HOLIDAY_LABEL } from '../holidays/holidays.service'
 
 // Regras da análise automática da auditoria de ponto.
 // Datas "somente dia" são tratadas como string 'YYYY-MM-DD'; instantes (TimeEntry.timestamp)
@@ -200,11 +200,13 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
     const isFacultativo = holiday?.type === 'FACULTATIVO'
 
     if (dayEntries.length === 0) {
-      if (isWeekdayKey(key) && !isToday && !leave.has(key) && !isFeriado) {
+      if ((isWeekdayKey(key) || holiday?.type === 'DIA_UTIL') && !isToday && !leave.has(key) && !isFeriado) {
         if (isFacultativo) {
           add(key, 'FACULTATIVO_SEM_PONTO', 'INFO', `Ponto facultativo (${holiday!.name}) sem batidas — confirmar se o dia foi liberado.`)
         } else {
-          add(key, 'DIA_SEM_PONTO', 'CRITICAL', 'Dia útil sem nenhuma batida e sem falta, atestado, folga ou férias aprovados.')
+          add(key, 'DIA_SEM_PONTO', 'CRITICAL', holiday?.type === 'DIA_UTIL'
+            ? `Dia útil combinado (${holiday.name}) sem nenhuma batida e sem falta, atestado, folga ou férias aprovados.`
+            : 'Dia útil sem nenhuma batida e sem falta, atestado, folga ou férias aprovados.')
         }
       }
       continue
@@ -313,7 +315,7 @@ export async function buildSheet(userId: string, startKey: string, endKey: strin
     const holiday = holidays.get(key)
     const leaveLabel = leave.get(key)
     const notes: string[] = []
-    if (holiday) notes.push(`${holiday.type === 'FERIADO' ? 'Feriado' : 'Ponto facultativo'}: ${holiday.name}`)
+    if (holiday) notes.push(`${HOLIDAY_LABEL[holiday.type]}: ${holiday.name}`)
     if (leaveLabel) notes.push(leaveLabel)
 
     const punches: SheetRow['punches'] = {}
@@ -336,7 +338,7 @@ export async function buildSheet(userId: string, startKey: string, endKey: strin
     else if (holiday?.type === 'FERIADO') kind = 'feriado'
     else if (leaveLabel) kind = 'afastamento'
     else if (holiday?.type === 'FACULTATIVO') kind = 'facultativo'
-    else if (!isWeekdayKey(key)) kind = 'fim_de_semana'
+    else if (!isWeekdayKey(key) && holiday?.type !== 'DIA_UTIL') kind = 'fim_de_semana'
     else if (dayEntries.length === 0) kind = 'sem_ponto'
 
     if (dayEntries.length === 0) {

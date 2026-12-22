@@ -24,7 +24,7 @@ router.post('/', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Resp
     const data = z.object({
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data deve estar no formato AAAA-MM-DD'),
       name: z.string().trim().min(2, 'Informe o nome do feriado').max(120),
-      type: z.enum(['FERIADO', 'FACULTATIVO']).default('FERIADO'),
+      type: z.enum(['FERIADO', 'FACULTATIVO', 'DIA_UTIL']).default('FERIADO'),
       unit: z.string().trim().min(1).nullable().optional(),
     }).parse(req.body)
     const unit = await scopeUnit(req)

@@ -1,4 +1,5 @@
 import { prisma } from '../../config/database'
+import { holidaysForUser, isScheduledDay } from '../holidays/holidays.service'
 
 // Datas de calendário (admissão, nascimento, desligamento, dia de trabalho) são
 // gravadas como meia-noite UTC do dia; por isso todas as contas aqui usam UTC.
@@ -20,7 +21,7 @@ function monthKey(d: Date) {
 type Person = {
   id: string; name: string; isActive: boolean
   hireDate: Date | null; birthDate: Date | null; terminationDate: Date | null; createdAt: Date
-  contractHours: number
+  contractHours: number; unit: string | null
 }
 
 function startOf(p: Person) {
@@ -40,7 +41,7 @@ export async function getOverview(unit?: string) {
     where: { role: 'EMPLOYEE', ...(unit ? { unit } : {}) },
     select: {
       id: true, name: true, isActive: true, hireDate: true, birthDate: true,
-      terminationDate: true, createdAt: true, contractHours: true,
+      terminationDate: true, createdAt: true, contractHours: true, unit: true,
     },
   })
   const { y, m, day } = todayBrt()
@@ -80,9 +81,13 @@ export async function getOverview(unit?: string) {
   }
 
   // ---------- Horas extras (6 meses) ----------
-  // Minutos acima da jornada contratual em dias fechados (mesma base do banco de horas).
+  // Minutos acima da jornada contratual em dias fechados (mesma base do banco de horas):
+  // em fim de semana/feriado fora da escala, tudo o que foi trabalhado é extra.
   const otFrom = monthStart(y, m - 5)
   const contract = new Map(people.map(p => [p.id, p.contractHours * 60]))
+  const unitOf = new Map(people.map(p => [p.id, p.unit]))
+  const holidaysByUnit = new Map<string, Awaited<ReturnType<typeof holidaysForUser>>>()
+  for (const u of new Set(people.map(p => p.unit))) holidaysByUnit.set(u ?? '', await holidaysForUser(u, otFrom, new Date()))
   const days = await prisma.workDay.findMany({
     where: { userId: { in: people.map(p => p.id) }, date: { gte: otFrom }, status: { not: 'PENDENTE' } },
     select: { userId: true, date: true, totalMinutes: true },
@@ -90,7 +95,9 @@ export async function getOverview(unit?: string) {
   const otByMonth = new Map<string, number>()
   for (let i = 5; i >= 0; i--) otByMonth.set(monthKey(monthStart(y, m - i)), 0)
   for (const d of days) {
-    const extra = d.totalMinutes - (contract.get(d.userId) ?? 480)
+    const hol = holidaysByUnit.get(unitOf.get(d.userId) ?? '')!
+    const due = isScheduledDay(d.date.toISOString().slice(0, 10), hol) ? (contract.get(d.userId) ?? 480) : 0
+    const extra = d.totalMinutes - due
     if (extra > 0) {
       const k = monthKey(d.date)
       otByMonth.set(k, (otByMonth.get(k) ?? 0) + extra)

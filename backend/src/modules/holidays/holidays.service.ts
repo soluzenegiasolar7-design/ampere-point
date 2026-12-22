@@ -26,8 +26,26 @@ export async function deleteHoliday(id: string) {
   return { ok: true }
 }
 
-// Feriados/facultativos que valem para um funcionário (sem unidade = só os de todas as unidades),
-// indexados por 'YYYY-MM-DD'. Se a mesma data tiver feriado e facultativo, vale o feriado.
+// Feriados/facultativos/dias úteis combinados que valem para um funcionário (sem unidade = só os de
+// todas as unidades), indexados por 'YYYY-MM-DD'. Na mesma data: dia útil combinado > feriado > facultativo.
+const PRIORITY: Record<HolidayType, number> = { DIA_UTIL: 3, FERIADO: 2, FACULTATIVO: 1 }
+
+const weekdayOf = (key: string) => new Date(`${key}T12:00:00Z`).getUTCDay() // 0 = domingo
+
+/**
+ * Dia da escala (cobra jornada): segunda a sexta que não seja feriado (facultativo conta),
+ * ou qualquer dia cadastrado como dia útil combinado.
+ */
+export function isScheduledDay(key: string, holidays: Map<string, HolidayInfo>) {
+  const h = holidays.get(key)
+  if (h?.type === 'DIA_UTIL') return true
+  const w = weekdayOf(key)
+  return w >= 1 && w <= 5 && h?.type !== 'FERIADO'
+}
+
+export const HOLIDAY_LABEL: Record<HolidayType, string> = {
+  FERIADO: 'Feriado', FACULTATIVO: 'Ponto facultativo', DIA_UTIL: 'Dia útil combinado',
+}
 export async function holidaysForUser(unit: string | null, start: Date, end: Date) {
   const rows = await prisma.holiday.findMany({
     where: { date: { gte: start, lte: end }, OR: [{ unit: null }, ...(unit ? [{ unit }] : [])] },
@@ -37,7 +55,7 @@ export async function holidaysForUser(unit: string | null, start: Date, end: Dat
   for (const h of rows) {
     const key = h.date.toISOString().slice(0, 10)
     const cur = map.get(key)
-    if (!cur || (cur.type === 'FACULTATIVO' && h.type === 'FERIADO')) map.set(key, { name: h.name, type: h.type })
+    if (!cur || PRIORITY[h.type] > PRIORITY[cur.type]) map.set(key, { name: h.name, type: h.type })
   }
   return map
 }

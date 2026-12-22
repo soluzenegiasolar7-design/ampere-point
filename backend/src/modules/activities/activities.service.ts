@@ -192,7 +192,7 @@ export const activity = {
   holiday: (actorId: string, created: boolean, h: { id: string; date: Date; name: string; type: string; unit: string | null }) =>
     logActivity({
       actorId, category: 'FERIADO', action: created ? 'FERIADO_CADASTRADO' : 'FERIADO_EXCLUIDO', entityId: h.id,
-      summary: `${created ? 'Cadastrou' : 'Excluiu'} ${h.type === 'FERIADO' ? 'feriado' : 'ponto facultativo'} ${day(h.date)} — ${h.name} (${h.unit ? `só ${h.unit}` : 'todas as unidades'})`,
+      summary: `${created ? 'Cadastrou' : 'Excluiu'} ${h.type === 'FERIADO' ? 'feriado' : h.type === 'DIA_UTIL' ? 'dia útil combinado' : 'ponto facultativo'} ${day(h.date)} — ${h.name} (${h.unit ? `só ${h.unit}` : 'todas as unidades'})`,
     }),
 
   // ───────────── Auditoria ─────────────

@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
 import { Spinner } from '../../components/ui/Spinner'
 
-interface Holiday { id: string; date: string; name: string; type: 'FERIADO' | 'FACULTATIVO'; unit: string | null }
+interface Holiday { id: string; date: string; name: string; type: 'FERIADO' | 'FACULTATIVO' | 'DIA_UTIL'; unit: string | null }
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 const UNITS = ['Natal', 'Caruaru']
@@ -36,7 +36,7 @@ export default function HolidaysPanel() {
 
   const [date, setDate] = useState('')
   const [name, setName] = useState('')
-  const [type, setType] = useState<'FERIADO' | 'FACULTATIVO'>('FERIADO')
+  const [type, setType] = useState<'FERIADO' | 'FACULTATIVO' | 'DIA_UTIL'>('FERIADO')
   const me = useAuthStore(s => s.user)
   const myUnit = me?.role === 'MANAGER' ? me.unit : undefined
   const [unit, setUnit] = useState(myUnit ?? '')
@@ -88,7 +88,7 @@ export default function HolidaysPanel() {
   return (
     <div className="space-y-4">
       <form onSubmit={add} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-        <p className="text-sm font-semibold text-slate-900">Cadastrar feriado ou ponto facultativo</p>
+        <p className="text-sm font-semibold text-slate-900">Cadastrar feriado, ponto facultativo ou dia útil combinado</p>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <div>
             <label className={labelCls}>Data</label>
@@ -103,6 +103,7 @@ export default function HolidaysPanel() {
             <select value={type} onChange={e => setType(e.target.value as any)} className={inputCls}>
               <option value="FERIADO">Feriado</option>
               <option value="FACULTATIVO">Ponto facultativo</option>
+              <option value="DIA_UTIL">Dia útil combinado (ex.: sábado trabalhado)</option>
             </select>
           </div>
           <div>
@@ -123,7 +124,7 @@ export default function HolidaysPanel() {
         </div>
         <p className="text-xs text-slate-500 flex items-start gap-1.5">
           <Info size={13} className="shrink-0 mt-0.5" />
-          Feriado não é cobrado como dia sem ponto na auditoria. Ponto facultativo só aparece sinalizado. Em auditorias já abertas, use “Reanalisar” para aplicar o que você cadastrar.
+          Feriado não é cobrado como dia sem ponto na auditoria. Ponto facultativo só aparece sinalizado. Fim de semana e feriado não cobram jornada no banco de horas (o que for trabalhado vira extra); para um sábado combinado cobrar a jornada normal, cadastre-o como dia útil combinado. Em auditorias já abertas, use “Reanalisar” para aplicar o que você cadastrar.
         </p>
       </form>
 
@@ -157,7 +158,7 @@ export default function HolidaysPanel() {
                       <div key={h.id} className="flex items-center gap-3 px-4 py-2.5">
                         <span className="text-sm text-slate-600 w-32 shrink-0 tabular-nums">{fmtDay(h.date)}</span>
                         <span className="text-sm text-slate-900 flex-1 min-w-0">{h.name}</span>
-                        {h.type === 'FERIADO' ? <Badge variant="danger">Feriado</Badge> : <Badge variant="info">Facultativo</Badge>}
+                        {h.type === 'FERIADO' ? <Badge variant="danger">Feriado</Badge> : h.type === 'DIA_UTIL' ? <Badge variant="success">Dia útil combinado</Badge> : <Badge variant="info">Facultativo</Badge>}
                         <button onClick={() => remove(h)} title="Excluir" className="text-slate-400 hover:text-red-600 p-1">
                           <Trash2 size={15} />
                         </button>

@@ -1,6 +1,7 @@
 import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
 import { justifiedKeys, dayKey } from '../absences/absence-days'
+import { holidaysForUser, isScheduledDay } from '../holidays/holidays.service'
 
 const EXPIRATION_WINDOW_MONTHS = 6
 
@@ -35,6 +36,8 @@ async function calcAccrual(userId: string, from: Date, to: Date) {
   const dailyMinutes = user.contractHours * 60
   // dias cobertos por atestado ou falta abonada aprovados não geram horas devedoras
   const justified = await justifiedKeys(userId, from, to)
+  // fim de semana e feriado fora da escala: não cobram jornada, tudo o que for trabalhado é extra
+  const holidays = await holidaysForUser(user.unit, from, to)
   let totalWorkedMinutes = 0
   let totalExpectedMinutes = 0
   let workedDays = 0
@@ -42,7 +45,9 @@ async function calcAccrual(userId: string, from: Date, to: Date) {
 
   for (const wd of workDays) {
     totalWorkedMinutes += wd.totalMinutes
-    if (justified.has(dayKey(wd.date))) {
+    if (!isScheduledDay(dayKey(wd.date), holidays)) {
+      // nada a cobrar
+    } else if (justified.has(dayKey(wd.date))) {
       // o que faltou para a jornada fica abonado; o que passar dela continua como extra
       const expected = Math.min(dailyMinutes, wd.totalMinutes)
       totalExpectedMinutes += expected
