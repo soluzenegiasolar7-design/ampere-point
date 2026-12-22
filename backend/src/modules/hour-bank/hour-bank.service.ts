@@ -5,6 +5,9 @@ import { holidaysForUser, dueMinutes } from '../holidays/holidays.service'
 
 const EXPIRATION_WINDOW_MONTHS = 6
 
+// dia de hoje no horário de Brasília, no mesmo formato de dayKey (AAAA-MM-DD)
+const todayKeyBrt = () => new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10)
+
 function buildDefaultFrom(hireDate: Date | null, createdAt: Date, hourBankStart?: Date | null) {
   return hourBankStart ?? hireDate ?? createdAt
 }
@@ -42,9 +45,12 @@ async function calcAccrual(userId: string, from: Date, to: Date) {
   let workedDays = 0
   let justifiedMinutes = 0
 
+  const today = todayKeyBrt()
   for (const wd of workDays) {
     totalWorkedMinutes += wd.totalMinutes
-    const due = dueMinutes(dayKey(wd.date), holidays, user.workSchedule, user.contractHours)
+    const fullDue = dueMinutes(dayKey(wd.date), holidays, user.workSchedule, user.contractHours)
+    // o dia de hoje ainda em andamento só cobra o que já foi trabalhado: a jornada inteira entra quando bater a saída
+    const due = dayKey(wd.date) === today && wd.status === 'EM_SERVICO' ? Math.min(fullDue, wd.totalMinutes) : fullDue
     if (due === 0) {
       // fora da escala: nada a cobrar
     } else if (justified.has(dayKey(wd.date))) {
@@ -161,14 +167,19 @@ export async function syncDayOffDebit(dayOffId: string, userId: string, date: Da
   await prisma.hourBankEntry.deleteMany({ where: { reference: dayOffId, type: 'DAYOFF_DEBIT' } })
   if (!approved) return
 
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { contractHours: true } })
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { contractHours: true, workSchedule: true, unit: true } })
   if (!user) return
+
+  // folga em dia que a escala já não cobra (sábado no 5x2, domingo, feriado) não tira horas do banco
+  const holidays = await holidaysForUser(user.unit, date, date)
+  const due = dueMinutes(dayKey(date), holidays, user.workSchedule, user.contractHours)
+  if (due <= 0) return
 
   await prisma.hourBankEntry.create({
     data: {
       userId,
       type: 'DAYOFF_DEBIT',
-      minutes: -Math.round(user.contractHours * 60),
+      minutes: -Math.round(due),
       date,
       reference: dayOffId,
       reason: 'Folga aprovada',
