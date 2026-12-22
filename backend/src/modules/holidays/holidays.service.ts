@@ -32,15 +32,37 @@ const PRIORITY: Record<HolidayType, number> = { DIA_UTIL: 3, FERIADO: 2, FACULTA
 
 const weekdayOf = (key: string) => new Date(`${key}T12:00:00Z`).getUTCDay() // 0 = domingo
 
+// Escalas de trabalho. A jornada diária é a contractHours do colaborador.
+export const WORK_SCHEDULES = {
+  '5x2': 'Segunda a sexta (5x2)',
+  '6x1': 'Segunda a sábado (6x1)',
+  '5x2_sab': 'Segunda a sexta + sábado meio período',
+  estagio: 'Estágio (segunda a sexta, até 6h por dia)',
+} as const
+export type WorkSchedule = keyof typeof WORK_SCHEDULES
+
+/** Minutos que a escala cobra num dia da semana (0 = domingo), sem olhar feriados. */
+export function scheduleMinutes(weekday: number, schedule: string = '5x2', contractHours = 8) {
+  const full = Math.round(contractHours * 60)
+  if (weekday >= 1 && weekday <= 5) return full
+  if (weekday === 6) return schedule === '6x1' ? full : schedule === '5x2_sab' ? Math.round(full / 2) : 0
+  return 0
+}
+
 /**
- * Dia da escala (cobra jornada): segunda a sexta que não seja feriado (facultativo conta),
- * ou qualquer dia cadastrado como dia útil combinado.
+ * Minutos de jornada cobrados no dia: o que a escala do colaborador pede, zero em feriado
+ * (facultativo conta) e a jornada cheia em qualquer dia útil combinado.
  */
-export function isScheduledDay(key: string, holidays: Map<string, HolidayInfo>) {
+export function dueMinutes(key: string, holidays: Map<string, HolidayInfo>, schedule: string = '5x2', contractHours = 8) {
   const h = holidays.get(key)
-  if (h?.type === 'DIA_UTIL') return true
-  const w = weekdayOf(key)
-  return w >= 1 && w <= 5 && h?.type !== 'FERIADO'
+  if (h?.type === 'DIA_UTIL') return Math.round(contractHours * 60)
+  if (h?.type === 'FERIADO') return 0
+  return scheduleMinutes(weekdayOf(key), schedule, contractHours)
+}
+
+/** Dia da escala (cobra jornada). */
+export function isScheduledDay(key: string, holidays: Map<string, HolidayInfo>, schedule: string = '5x2') {
+  return dueMinutes(key, holidays, schedule) > 0
 }
 
 export const HOLIDAY_LABEL: Record<HolidayType, string> = {

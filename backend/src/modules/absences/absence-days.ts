@@ -15,14 +15,14 @@ export function calendarKeys(start: Date, end: Date | null | undefined) {
 }
 
 /**
- * Dias da escala do colaborador dentro do período: segunda a sexta, menos feriados (os facultativos contam),
+ * Dias da escala do colaborador dentro do período (5x2, 6x1 ou com sábado), menos feriados (os facultativos contam),
  * mais os dias úteis combinados (ex.: sábado trabalhado).
  * É a mesma regra que a Auditoria usa para "dia útil sem ponto".
  */
 export async function scheduledKeys(userId: string, start: Date, end: Date | null | undefined) {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { unit: true } })
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { unit: true, workSchedule: true } })
   const holidays = await holidaysForUser(user?.unit ?? null, start, end ?? start)
-  return calendarKeys(start, end).filter(k => isScheduledDay(k, holidays))
+  return calendarKeys(start, end).filter(k => isScheduledDay(k, holidays, user?.workSchedule))
 }
 
 /** Dias justificados (atestado ou falta abonada aprovados) de um colaborador entre from e to. */

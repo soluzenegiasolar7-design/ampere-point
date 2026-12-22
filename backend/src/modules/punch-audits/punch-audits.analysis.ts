@@ -1,6 +1,6 @@
 import { AuditSeverity, PunchType } from '@prisma/client'
 import { prisma } from '../../config/database'
-import { holidaysForUser, HOLIDAY_LABEL } from '../holidays/holidays.service'
+import { holidaysForUser, HOLIDAY_LABEL, scheduleMinutes } from '../holidays/holidays.service'
 
 // Regras da análise automática da auditoria de ponto.
 // Datas "somente dia" são tratadas como string 'YYYY-MM-DD'; instantes (TimeEntry.timestamp)
@@ -93,7 +93,7 @@ function dur(min: number) {
 async function loadPeriod(userId: string, startKey: string, endKey: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { contractHours: true, hireDate: true, createdAt: true, unit: true },
+    select: { contractHours: true, workSchedule: true, hireDate: true, createdAt: true, unit: true },
   })
   if (!user) return null
 
@@ -157,6 +157,7 @@ async function loadPeriod(userId: string, startKey: string, endKey: string) {
     todayKey: instantDayKey(new Date()),
     hireKey: user.hireDate ? calendarDayKey(user.hireDate) : instantDayKey(user.createdAt),
     contractMin: Math.round(user.contractHours * 60),
+    schedule: user.workSchedule,
   }
 }
 
@@ -177,15 +178,15 @@ function dayTotals(dayEntries: DayEntry[]) {
   return { at, lunch, worked: worked !== null ? Math.max(0, worked) : null }
 }
 
-function isWeekdayKey(key: string) {
-  const w = weekday(key)
-  return w >= 1 && w <= 5
+// dia que a escala do colaborador cobra (sem contar feriados)
+function isWeekdayKey(key: string, schedule: string) {
+  return scheduleMinutes(weekday(key), schedule) > 0
 }
 
 export async function analyzePeriod(userId: string, startKey: string, endKey: string): Promise<AnalyzedFinding[]> {
   const p = await loadPeriod(userId, startKey, endKey)
   if (!p) return []
-  const { byDay, leave, adjustments, adjustedPunch, holidays, todayKey, hireKey, contractMin } = p
+  const { byDay, leave, adjustments, adjustedPunch, holidays, todayKey, hireKey, contractMin, schedule } = p
 
   const findings: AnalyzedFinding[] = []
   const add = (dateKey: string, type: FindingType, severity: AuditSeverity, description: string, refId: string | null = null) =>
@@ -200,7 +201,7 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
     const isFacultativo = holiday?.type === 'FACULTATIVO'
 
     if (dayEntries.length === 0) {
-      if ((isWeekdayKey(key) || holiday?.type === 'DIA_UTIL') && !isToday && !leave.has(key) && !isFeriado) {
+      if ((isWeekdayKey(key, schedule) || holiday?.type === 'DIA_UTIL') && !isToday && !leave.has(key) && !isFeriado) {
         if (isFacultativo) {
           add(key, 'FACULTATIVO_SEM_PONTO', 'INFO', `Ponto facultativo (${holiday!.name}) sem batidas — confirmar se o dia foi liberado.`)
         } else {
@@ -305,7 +306,7 @@ export interface SheetRow {
 export async function buildSheet(userId: string, startKey: string, endKey: string): Promise<SheetRow[]> {
   const p = await loadPeriod(userId, startKey, endKey)
   if (!p) return []
-  const { byDay, leave, adjustedPunch, holidays, todayKey, hireKey } = p
+  const { byDay, leave, adjustedPunch, holidays, todayKey, hireKey, schedule } = p
 
   const rows: SheetRow[] = []
   const first = startKey > hireKey ? startKey : hireKey
@@ -338,7 +339,7 @@ export async function buildSheet(userId: string, startKey: string, endKey: strin
     else if (holiday?.type === 'FERIADO') kind = 'feriado'
     else if (leaveLabel) kind = 'afastamento'
     else if (holiday?.type === 'FACULTATIVO') kind = 'facultativo'
-    else if (!isWeekdayKey(key) && holiday?.type !== 'DIA_UTIL') kind = 'fim_de_semana'
+    else if (!isWeekdayKey(key, schedule) && holiday?.type !== 'DIA_UTIL') kind = 'fim_de_semana'
     else if (dayEntries.length === 0) kind = 'sem_ponto'
 
     if (dayEntries.length === 0) {

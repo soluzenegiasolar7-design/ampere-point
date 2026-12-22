@@ -1,5 +1,5 @@
 import { prisma } from '../../config/database'
-import { holidaysForUser, isScheduledDay } from '../holidays/holidays.service'
+import { holidaysForUser, dueMinutes } from '../holidays/holidays.service'
 
 // Datas de calendário (admissão, nascimento, desligamento, dia de trabalho) são
 // gravadas como meia-noite UTC do dia; por isso todas as contas aqui usam UTC.
@@ -21,7 +21,7 @@ function monthKey(d: Date) {
 type Person = {
   id: string; name: string; isActive: boolean
   hireDate: Date | null; birthDate: Date | null; terminationDate: Date | null; createdAt: Date
-  contractHours: number; unit: string | null
+  contractHours: number; workSchedule: string; unit: string | null
 }
 
 function startOf(p: Person) {
@@ -41,7 +41,7 @@ export async function getOverview(unit?: string) {
     where: { role: 'EMPLOYEE', ...(unit ? { unit } : {}) },
     select: {
       id: true, name: true, isActive: true, hireDate: true, birthDate: true,
-      terminationDate: true, createdAt: true, contractHours: true, unit: true,
+      terminationDate: true, createdAt: true, contractHours: true, workSchedule: true, unit: true,
     },
   })
   const { y, m, day } = todayBrt()
@@ -84,7 +84,7 @@ export async function getOverview(unit?: string) {
   // Minutos acima da jornada contratual em dias fechados (mesma base do banco de horas):
   // em fim de semana/feriado fora da escala, tudo o que foi trabalhado é extra.
   const otFrom = monthStart(y, m - 5)
-  const contract = new Map(people.map(p => [p.id, p.contractHours * 60]))
+  const personOf = new Map(people.map(p => [p.id, p]))
   const unitOf = new Map(people.map(p => [p.id, p.unit]))
   const holidaysByUnit = new Map<string, Awaited<ReturnType<typeof holidaysForUser>>>()
   for (const u of new Set(people.map(p => p.unit))) holidaysByUnit.set(u ?? '', await holidaysForUser(u, otFrom, new Date()))
@@ -96,7 +96,8 @@ export async function getOverview(unit?: string) {
   for (let i = 5; i >= 0; i--) otByMonth.set(monthKey(monthStart(y, m - i)), 0)
   for (const d of days) {
     const hol = holidaysByUnit.get(unitOf.get(d.userId) ?? '')!
-    const due = isScheduledDay(d.date.toISOString().slice(0, 10), hol) ? (contract.get(d.userId) ?? 480) : 0
+    const pp = personOf.get(d.userId)
+    const due = dueMinutes(d.date.toISOString().slice(0, 10), hol, pp?.workSchedule, pp?.contractHours ?? 8)
     const extra = d.totalMinutes - due
     if (extra > 0) {
       const k = monthKey(d.date)

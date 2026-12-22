@@ -1,12 +1,12 @@
 import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
 import { justifiedKeys, dayKey } from '../absences/absence-days'
-import { holidaysForUser, isScheduledDay } from '../holidays/holidays.service'
+import { holidaysForUser, dueMinutes } from '../holidays/holidays.service'
 
 const EXPIRATION_WINDOW_MONTHS = 6
 
-function buildDefaultFrom(hireDate: Date | null, createdAt: Date) {
-  return hireDate ?? createdAt
+function buildDefaultFrom(hireDate: Date | null, createdAt: Date, hourBankStart?: Date | null) {
+  return hourBankStart ?? hireDate ?? createdAt
 }
 
 function buildDateRange(dateFrom: string | undefined, dateTo: string | undefined, defaultFrom: Date) {
@@ -24,7 +24,7 @@ function monthsAgo(n: number) {
 async function calcAccrual(userId: string, from: Date, to: Date) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, contractHours: true, unit: true, hireDate: true },
+    select: { id: true, name: true, contractHours: true, workSchedule: true, unit: true, hireDate: true },
   })
   if (!user) return null
 
@@ -33,7 +33,6 @@ async function calcAccrual(userId: string, from: Date, to: Date) {
     orderBy: { date: 'asc' },
   })
 
-  const dailyMinutes = user.contractHours * 60
   // dias cobertos por atestado ou falta abonada aprovados não geram horas devedoras
   const justified = await justifiedKeys(userId, from, to)
   // fim de semana e feriado fora da escala: não cobram jornada, tudo o que for trabalhado é extra
@@ -45,15 +44,16 @@ async function calcAccrual(userId: string, from: Date, to: Date) {
 
   for (const wd of workDays) {
     totalWorkedMinutes += wd.totalMinutes
-    if (!isScheduledDay(dayKey(wd.date), holidays)) {
-      // nada a cobrar
+    const due = dueMinutes(dayKey(wd.date), holidays, user.workSchedule, user.contractHours)
+    if (due === 0) {
+      // fora da escala: nada a cobrar
     } else if (justified.has(dayKey(wd.date))) {
       // o que faltou para a jornada fica abonado; o que passar dela continua como extra
-      const expected = Math.min(dailyMinutes, wd.totalMinutes)
+      const expected = Math.min(due, wd.totalMinutes)
       totalExpectedMinutes += expected
-      justifiedMinutes += dailyMinutes - expected
+      justifiedMinutes += due - expected
     } else {
-      totalExpectedMinutes += dailyMinutes
+      totalExpectedMinutes += due
     }
     if (wd.totalMinutes > 0) workedDays++
   }
@@ -97,11 +97,11 @@ async function getExpiringBalance(userId: string, from: Date, to: Date) {
 async function buildHourBankResult(userId: string, dateFrom?: string, dateTo?: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, unit: true, contractHours: true, hireDate: true, createdAt: true },
+    select: { id: true, name: true, unit: true, contractHours: true, hireDate: true, hourBankStart: true, createdAt: true },
   })
   if (!user) return null
 
-  const { from, to } = buildDateRange(dateFrom, dateTo, buildDefaultFrom(user.hireDate, user.createdAt))
+  const { from, to } = buildDateRange(dateFrom, dateTo, buildDefaultFrom(user.hireDate, user.createdAt, user.hourBankStart))
 
   const [accrual, ledgerMinutes, expiringMinutes] = await Promise.all([
     calcAccrual(userId, from, to),

@@ -85,6 +85,19 @@ model User {
   terminationDate DateTime?
   jobTitle        String?
   contractHours   Float            @default(8.0)
+  workSchedule    String           @default("5x2")
+  registration    String?
+  gender          String?
+  isPcd           Boolean          @default(false)
+  isApprentice    Boolean          @default(false)
+  inProbation     Boolean          @default(false)
+  rg              String?
+  cnh             String?
+  voterId         String?
+  address         Json?
+  salary          Float?
+  bankInfo        Json?
+  hourBankStart   DateTime?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   timeEntries     TimeEntry[]

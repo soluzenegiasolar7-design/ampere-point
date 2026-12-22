@@ -5,7 +5,7 @@ import 'leaflet/dist/leaflet.css'
 import {
   Zap, LogOut, Map, Users, Clock, History, Radio,
   ChevronLeft, ChevronRight, Search, Download, UserPlus,
-  Edit2, UserX, UserCheck, RefreshCw, MapPin, Navigation,
+  Edit2, UserCheck, RefreshCw, MapPin, Navigation,
   Camera, Car, FileText, Copy, CheckCircle2, AlertCircle, X, Briefcase,
   LayoutDashboard, ShieldCheck, Activity, Palmtree
 } from 'lucide-react'
@@ -14,6 +14,7 @@ import { useSocket } from '../../hooks/useSocket'
 import { api, photoUrl } from '../../services/api'
 import { useAuthStore } from '../../stores/auth.store'
 import EmployeeDayModal from './EmployeeDayModal'
+import EmployeeForm from './EmployeeForm'
 import HRPanel from './HRPanel'
 import DashboardPage from './DashboardPage'
 import AuditPanel from './AuditPanel'
@@ -24,7 +25,6 @@ import autoTable from 'jspdf-autotable'
 import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
 import { Card } from '../../components/ui/Card'
-import { Input } from '../../components/ui/Input'
 import { Spinner } from '../../components/ui/Spinner'
 import { clsx } from 'clsx'
 
@@ -116,6 +116,7 @@ async function snapToRoads(points: [number, number][]): Promise<[number, number]
   } catch { return points }
 }
 
+
 export default function MapPage() {
   const { user, logout } = useAuthStore()
   // gestor com unidade só vê e cadastra a própria unidade (o servidor também garante isso)
@@ -143,10 +144,6 @@ export default function MapPage() {
   const [editEmp, setEditEmp] = useState<any>(null)
   const [showForm, setShowForm] = useState(false)
   const [showInactive, setShowInactive] = useState(false)
-  const [empForm, setEmpForm] = useState({ name: '', email: '', password: '', role: 'EMPLOYEE', unit: myUnit || 'Natal', phone: '', cpf: '', pis: '' })
-  const [editForm, setEditForm] = useState({ name: '', email: '', role: 'EMPLOYEE', unit: 'Natal', phone: '', cpf: '', pis: '', password: '', birthDate: '' })
-  const [formLoading, setFormLoading] = useState(false)
-  const [formMsg, setFormMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null)
 
   // pontos
@@ -278,30 +275,11 @@ export default function MapPage() {
     return wd?.status === 'EM_SERVICO' && lastPunch[e.id] !== 'SAIDA_ALMOCO'
   }).length
   const filteredEmployees = unitFilter === 'all' ? employees : employees.filter(e => e.unit === unitFilter)
+  const jobTitles = [...new Set(employees.map((e: any) => e.jobTitle).filter(Boolean))].sort() as string[]
 
   const openEditEmp = (emp: any) => {
     setEditEmp(emp)
     setShowForm(false)
-    setEditForm({ name: emp.name, email: emp.email, role: emp.role, unit: emp.unit || 'Natal', phone: emp.phone || '', cpf: emp.cpf || '', pis: emp.pis || '', password: '', birthDate: emp.birthDate ? String(emp.birthDate).slice(0, 10) : '' })
-    setFormMsg(null)
-  }
-
-  const submitEditEmp = async (e: React.FormEvent) => {
-    e.preventDefault(); setFormLoading(true); setFormMsg(null)
-    try {
-      await api.patch(`/api/users/${editEmp.id}`, {
-        name: editForm.name, role: editForm.role, unit: editForm.unit,
-        phone: editForm.phone || undefined,
-        ...(editForm.cpf !== (editEmp.cpf ?? '') ? { cpf: editForm.cpf || null } : {}),
-        ...(editForm.pis !== (editEmp.pis ?? '') ? { pis: editForm.pis || null } : {}),
-        ...(editForm.password ? { password: editForm.password } : {}),
-        ...(editForm.birthDate !== (editEmp.birthDate ? String(editEmp.birthDate).slice(0, 10) : '') ? { birthDate: editForm.birthDate || null } : {}),
-      })
-      setFormMsg({ type: 'ok', text: 'Dados atualizados com sucesso!' })
-      loadData()
-    } catch (err: any) {
-      setFormMsg({ type: 'err', text: err.response?.data?.error || 'Erro ao atualizar' })
-    } finally { setFormLoading(false) }
   }
 
   const inactivateEmp = async () => {
@@ -314,22 +292,6 @@ export default function MapPage() {
     if (!confirm(`Reativar ${emp.name}?`)) return
     await api.patch(`/api/users/${emp.id}`, { isActive: true })
     loadData()
-  }
-
-  const submitNewEmp = async (e: React.FormEvent) => {
-    e.preventDefault(); setFormLoading(true); setFormMsg(null)
-    try {
-      await api.post('/api/users', {
-        name: empForm.name, email: empForm.email, password: empForm.password,
-        role: empForm.role, unit: empForm.unit || undefined,
-        phone: empForm.phone || undefined, cpf: empForm.cpf || undefined, pis: empForm.pis || undefined,
-      })
-      setFormMsg({ type: 'ok', text: `${empForm.name} cadastrado com sucesso!` })
-      setEmpForm({ name: '', email: '', password: '', role: 'EMPLOYEE', unit: myUnit || 'Natal', phone: '', cpf: '', pis: '' })
-      loadData()
-    } catch (err: any) {
-      setFormMsg({ type: 'err', text: err.response?.data?.error || err.response?.data?.message || 'Erro ao cadastrar' })
-    } finally { setFormLoading(false) }
   }
 
   const exportMonthlyCSV = async () => {
@@ -726,7 +688,7 @@ export default function MapPage() {
             <div className="w-72 border-r border-slate-200 overflow-y-auto p-3 flex flex-col gap-2">
               <div className="flex items-center justify-between mb-1 px-1">
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Ativos ({employees.length})</p>
-                <Button size="sm" onClick={() => { setEditEmp(null); setShowForm(true); setFormMsg(null) }}>
+                <Button size="sm" onClick={() => { setEditEmp(null); setShowForm(true) }}>
                   <UserPlus size={14} /> Novo
                 </Button>
               </div>
@@ -816,28 +778,7 @@ export default function MapPage() {
                     </button>
                     <h2 className="text-lg font-bold text-slate-900">Novo Funcionário</h2>
                   </div>
-                  <form onSubmit={submitNewEmp} className="max-w-lg flex flex-col gap-4">
-                    {formMsg && (
-                      <div className={clsx('flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium',
-                        formMsg.type === 'ok' ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-red-50 border border-red-200 text-red-600'
-                      )}>
-                        {formMsg.type === 'ok' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />} {formMsg.text}
-                      </div>
-                    )}
-                    <Input label="Nome completo *" placeholder="João Silva" value={empForm.name} onChange={e => setEmpForm(f => ({ ...f, name: e.target.value }))} required />
-                    <Input label="E-mail *" type="email" placeholder="joao@ampere.com" value={empForm.email} onChange={e => setEmpForm(f => ({ ...f, email: e.target.value }))} required />
-                    <Input label="Senha inicial *" type="password" placeholder="Mínimo 6 caracteres" value={empForm.password} onChange={e => setEmpForm(f => ({ ...f, password: e.target.value }))} required />
-                    <div className="grid grid-cols-2 gap-3">
-                      <div><label className={labelCls}>Função</label><select value={empForm.role} onChange={e => setEmpForm(f => ({ ...f, role: e.target.value }))} className={inputCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option>{user?.role === 'ADMIN' && <><option value="ADMIN">Admin</option><option value="ACCOUNTANT">Contabilidade (só férias)</option></>}</select></div>
-                      <div><label className={labelCls}>Unidade</label><select value={empForm.unit} onChange={e => setEmpForm(f => ({ ...f, unit: e.target.value }))} className={inputCls}>{myUnit ? <option value={myUnit}>{myUnit}</option> : <><option value="Natal">Natal</option><option value="Caruaru">Caruaru</option></>}</select></div>
-                    </div>
-                    <Input label="Telefone" placeholder="(84) 99999-9999" value={empForm.phone} onChange={e => setEmpForm(f => ({ ...f, phone: e.target.value }))} />
-                    <div className="grid grid-cols-2 gap-3">
-                      <Input label="CPF" placeholder="000.000.000-00" value={empForm.cpf} onChange={e => setEmpForm(f => ({ ...f, cpf: e.target.value }))} />
-                      <Input label="PIS" placeholder="000.00000.00-0" value={empForm.pis} onChange={e => setEmpForm(f => ({ ...f, pis: e.target.value }))} />
-                    </div>
-                    <Button type="submit" fullWidth loading={formLoading}><UserPlus size={16} /> Cadastrar Funcionário</Button>
-                  </form>
+                  <EmployeeForm mode="create" myUnit={myUnit} isAdmin={user?.role === 'ADMIN'} jobTitles={jobTitles} onSaved={loadData} />
                 </>
               )}
 
@@ -849,32 +790,7 @@ export default function MapPage() {
                     </button>
                     <h2 className="text-lg font-bold text-slate-900">Editando: {editEmp.name}</h2>
                   </div>
-                  <form onSubmit={submitEditEmp} className="max-w-lg flex flex-col gap-4">
-                    {formMsg && (
-                      <div className={clsx('flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium',
-                        formMsg.type === 'ok' ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-red-50 border border-red-200 text-red-600'
-                      )}>
-                        {formMsg.type === 'ok' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />} {formMsg.text}
-                      </div>
-                    )}
-                    <Input label="Nome completo *" value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} required />
-                    <Input label="E-mail" value={editForm.email} disabled />
-                    <Input label="Nova senha (deixe em branco para manter)" type="password" placeholder="••••••" value={editForm.password} onChange={e => setEditForm(f => ({ ...f, password: e.target.value }))} />
-                    <div className="grid grid-cols-2 gap-3">
-                      <div><label className={labelCls}>Função</label><select value={editForm.role} onChange={e => setEditForm(f => ({ ...f, role: e.target.value }))} className={inputCls}><option value="EMPLOYEE">Vendedor</option><option value="MANAGER">Gestor</option>{user?.role === 'ADMIN' && <><option value="ADMIN">Admin</option><option value="ACCOUNTANT">Contabilidade (só férias)</option></>}</select></div>
-                      <div><label className={labelCls}>Unidade</label><select value={editForm.unit} onChange={e => setEditForm(f => ({ ...f, unit: e.target.value }))} className={inputCls}>{myUnit ? <option value={myUnit}>{myUnit}</option> : <><option value="Natal">Natal</option><option value="Caruaru">Caruaru</option></>}</select></div>
-                    </div>
-                    <Input label="Telefone" placeholder="(84) 99999-9999" value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} />
-                    <Input label="Data de nascimento" type="date" value={editForm.birthDate} onChange={e => setEditForm(f => ({ ...f, birthDate: e.target.value }))} />
-                    <div className="grid grid-cols-2 gap-3">
-                      <Input label="CPF" placeholder="000.000.000-00" value={editForm.cpf} onChange={e => setEditForm(f => ({ ...f, cpf: e.target.value }))} />
-                      <Input label="PIS" placeholder="000.00000.00-0" value={editForm.pis} onChange={e => setEditForm(f => ({ ...f, pis: e.target.value }))} />
-                    </div>
-                    <div className="flex gap-3">
-                      <Button type="submit" loading={formLoading} className="flex-1">Salvar Alterações</Button>
-                      <Button type="button" variant="danger" onClick={inactivateEmp}><UserX size={16} /> Inativar</Button>
-                    </div>
-                  </form>
+                  <EmployeeForm key={editEmp.id} mode="edit" employee={editEmp} myUnit={myUnit} isAdmin={user?.role === 'ADMIN'} jobTitles={jobTitles} onSaved={loadData} onInactivate={inactivateEmp} />
                 </>
               )}
             </div>

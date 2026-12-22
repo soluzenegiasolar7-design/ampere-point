@@ -20,7 +20,9 @@ const FINDING_LABEL: Record<string, string> = {
 const ROLE_LABEL: Record<string, string> = { ADMIN: 'administrador', MANAGER: 'gestor', EMPLOYEE: 'funcionário', ACCOUNTANT: 'contabilidade' }
 const FIELD_LABEL: Record<string, string> = {
   name: 'nome', role: 'perfil', unit: 'unidade', phone: 'telefone', cpf: 'CPF', pis: 'PIS',
-  hireDate: 'data de admissão', jobTitle: 'cargo', birthDate: 'data de nascimento', contractHours: 'jornada contratada', whatsappApiKey: 'chave do WhatsApp',
+  hireDate: 'data de admissão', jobTitle: 'cargo', birthDate: 'data de nascimento', contractHours: 'jornada contratada', workSchedule: 'escala', whatsappApiKey: 'chave do WhatsApp',
+  registration: 'matrícula', gender: 'sexo', isPcd: 'PcD', isApprentice: 'jovem aprendiz', inProbation: 'experiência',
+  rg: 'RG', cnh: 'CNH', voterId: 'título de eleitor', address: 'endereço', salary: 'salário', bankInfo: 'dados bancários', hourBankStart: 'início do banco de horas',
 }
 
 // "somente data" (meia-noite UTC)
