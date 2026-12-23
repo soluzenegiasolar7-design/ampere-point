@@ -1,0 +1,18 @@
+{
+  "name": "Ampere Point",
+  "short_name": "Ampere Point",
+  "description": "Ponto eletrônico com GPS e RH da Ampere Soluções",
+  "lang": "pt-BR",
+  "id": "./",
+  "start_url": "./#/login",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1f5f9",
+  "theme_color": "#f97316",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -4,6 +4,7 @@ import { Zap, Mail, Lock, AlertCircle } from 'lucide-react'
 import { useAuthStore } from '../../stores/auth.store'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
+import InstallApp from '../../components/shared/InstallApp'
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')
@@ -88,6 +89,8 @@ export default function LoginPage() {
             </Button>
           </form>
         </div>
+
+        <InstallApp />
 
         <p className="text-center text-xs text-slate-600 mt-6">
           Ampere Soluções em Energia Solar © {new Date().getFullYear()}

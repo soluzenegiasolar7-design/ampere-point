@@ -75,7 +75,14 @@ function balanceMinutes(f: Form) {
 
 const TABS = ['Info. pessoais', 'Info. da empresa', 'Jornada e banco de horas', 'Dados bancários'] as const
 
-export default function EmployeeForm({ mode, employee, myUnit, isAdmin, jobTitles, onSaved, onInactivate }: {
+// Funções da Ampere: aparecem como lista no cadastro do funcionário
+export const JOB_TITLES = [
+  'Técnico em eletrotécnica', 'Gerente de projetos', 'Gerente de RH', 'Gerente comercial',
+  'Assistente administrativo', 'Ajudante de eletricista', 'Vendedor Júnior', 'Vendedor Pleno',
+  'Agente de vendas e serviços', 'Estagiário',
+]
+
+export default function EmployeeForm({ mode, employee, myUnit, isAdmin, onSaved, onInactivate }: {
   mode: 'create' | 'edit'
   employee?: any
   myUnit?: string | null
@@ -157,8 +164,11 @@ export default function EmployeeForm({ mode, employee, myUnit, isAdmin, jobTitle
       <div><label className={labelCls}>Perfil de acesso</label><select className={inputCls} value={f.role} onChange={e => set('role', e.target.value)}>{roleOptions}</select></div>
     </div>
     <div><label className={labelCls} htmlFor="ef-jobTitle">Função / cargo</label>
-      <input id="ef-jobTitle" list="ef-jobs" className={inputCls} value={f.jobTitle} placeholder="Ex.: Agente de vendas, Ajudante de eletricista" onChange={e => set('jobTitle', e.target.value)} />
-      <datalist id="ef-jobs">{jobTitles.map(j => <option key={j} value={j} />)}</datalist></div>
+      <select id="ef-jobTitle" className={inputCls} value={f.jobTitle} onChange={e => set('jobTitle', e.target.value)}>
+        <option value="">Selecione a função</option>
+        {JOB_TITLES.map(j => <option key={j} value={j}>{j}</option>)}
+        {f.jobTitle && !JOB_TITLES.includes(f.jobTitle) && <option value={f.jobTitle}>{f.jobTitle} (atual)</option>}
+      </select></div>
   </>
   const workday = <>
     <div><label className={labelCls}>Escala</label><select className={inputCls} value={f.workSchedule} onChange={e => {
