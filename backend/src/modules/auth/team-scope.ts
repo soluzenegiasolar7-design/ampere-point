@@ -4,9 +4,11 @@ import { prisma } from '../../config/database'
 
 // Gestores com equipe definida pela função: só enxergam os funcionários dessas funções
 // (além da própria unidade, que continua valendo). Ex.: o gerente de projetos vê técnicos,
-// assistentes administrativos, ajudantes de eletricista e estagiários.
+// assistentes administrativos, ajudantes de eletricista e estagiários; o gerente comercial,
+// agentes de vendas e vendedores.
 export const TEAM_BY_JOB: Record<string, string[]> = {
   'Gerente de projetos': ['Técnico em eletrotécnica', 'Assistente administrativo', 'Ajudante de eletricista', 'Estagiário'],
+  'Gerente comercial': ['Agente de vendas e serviços', 'Vendedor Júnior', 'Vendedor Pleno'],
 }
 
 type Ctx = { userId: string; role: string; jobs?: string[] | null }
