@@ -1,7 +1,7 @@
 // Service worker do Ampere Point: deixa o app instalável e abre rápido.
 // Não guarda nada da API (outro domínio): batidas e dados sempre vêm do servidor.
-const CACHE = 'ampere-point-v1'
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png']
+const CACHE = 'ampere-point-v2'
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png?v=2', './icon-512.png?v=2']
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()))
