@@ -2,6 +2,7 @@ import { Request } from 'express'
 import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
 import { AuthRequest } from './auth.middleware'
+import { teamJobs, teamWhere } from './team-scope'
 
 // Escopo por unidade: ADMIN vê todas as unidades; MANAGER só a própria.
 // Gestor sem unidade cadastrada continua vendo tudo (não trancar contas antigas).
@@ -31,19 +32,22 @@ const DENIED = 'Funcionário de outra unidade: acesso negado'
 
 export async function assertUserInScope(req: Request, userId: string | null | undefined) {
   const s = await getScope(req)
-  if (s.all || !userId) return
+  const jobs = await teamJobs()
+  if ((s.all && !jobs) || !userId) return
   // o próprio gestor sempre pode ver/agir sobre si mesmo
   if (userId === (req as AuthRequest).userId) return
-  const u = await prisma.user.findUnique({ where: { id: userId }, select: { unit: true } })
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { unit: true, jobTitle: true } })
   if (!u) return // o próprio serviço responde 404
-  if (u.unit !== s.unit) throw new AppError(DENIED, 403)
+  if (!s.all && u.unit !== s.unit) throw new AppError(DENIED, 403)
+  if (jobs && !jobs.includes(u.jobTitle ?? '')) throw new AppError('Funcionário fora da sua equipe: acesso negado', 403)
 }
 
 // ids de quem o gestor pode ver (null = todos)
 export async function allowedUserIds(req: Request): Promise<Set<string> | null> {
   const s = await getScope(req)
-  if (s.all) return null
-  const users = await prisma.user.findMany({ where: { unit: s.unit }, select: { id: true } })
+  const team = await teamWhere()
+  if (s.all && !team.jobTitle) return null
+  const users = await prisma.user.findMany({ where: { ...(s.all ? {} : { unit: s.unit }), ...team }, select: { id: true } })
   const ids = new Set(users.map(u => u.id))
   ids.add((req as AuthRequest).userId)
   return ids
@@ -60,7 +64,7 @@ export async function filterRowsByScope<T extends Owned>(req: Request, rows: T[]
 // para rotas /:id — confere o dono do registro antes de agir
 export async function assertOwnerInScope(req: Request, find: () => Promise<{ userId: string } | null>) {
   const s = await getScope(req)
-  if (s.all) return
+  if (s.all && !(await teamJobs())) return
   const row = await find()
   if (row) await assertUserInScope(req, row.userId)
 }

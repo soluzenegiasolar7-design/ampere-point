@@ -1,3 +1,4 @@
+import { teamWhere } from '../auth/team-scope'
 import { Router, Request, Response, NextFunction } from 'express'
 import { prisma } from '../../config/database'
 import { requireAuth, requireAuthPhoto, requireRole, AuthRequest } from '../auth/auth.middleware'
@@ -55,7 +56,7 @@ const CSV_HEADER = 'Nome,Unidade,Data,Status,KM Percorrido,KM Tacômetro,Tempo T
 
 async function buildCsvRows(dateStart: Date, dateEnd: Date, unit?: string) {
   const days = await prisma.workDay.findMany({
-    where: { date: { gte: dateStart, lte: dateEnd }, ...(unit ? { user: { unit } } : {}) },
+    where: { date: { gte: dateStart, lte: dateEnd }, user: { ...(unit ? { unit } : {}), ...(await teamWhere()) } },
     include: { user: { select: { id: true, name: true, unit: true } } },
     orderBy: [{ user: { name: 'asc' } }, { date: 'asc' }],
   })

@@ -1,3 +1,4 @@
+import { teamWhere } from '../auth/team-scope'
 import bcrypt from 'bcryptjs'
 import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
@@ -24,7 +25,7 @@ const jsonOrNull = (v: unknown) => (v === null ? Prisma.DbNull : v)
 
 export async function listUsers(unit?: string, includeInactive?: boolean, includeToken?: boolean) {
   return prisma.user.findMany({
-    where: { ...(includeInactive ? {} : { isActive: true }), ...(unit ? { unit } : {}) },
+    where: { ...(includeInactive ? {} : { isActive: true }), ...(unit ? { unit } : {}), ...(await teamWhere()) },
     select: { ...userSelect, ...(includeToken ? { gpsToken: true } : {}) },
     orderBy: { name: 'asc' },
   })

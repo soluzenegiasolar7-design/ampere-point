@@ -1,3 +1,4 @@
+import { teamWhere } from '../auth/team-scope'
 import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
 import { justifiedKeys, dayKey } from '../absences/absence-days'
@@ -156,7 +157,7 @@ export async function getUserHourBank(userId: string, dateFrom?: string, dateTo?
 
 export async function getTeamHourBank(dateFrom?: string, dateTo?: string, unit?: string) {
   const users = await prisma.user.findMany({
-    where: { isActive: true, role: 'EMPLOYEE', ...(unit ? { unit } : {}) },
+    where: { isActive: true, role: 'EMPLOYEE', ...(unit ? { unit } : {}), ...(await teamWhere()) },
     select: { id: true },
   })
   const results = await Promise.all(users.map(u => buildHourBankResult(u.id, dateFrom, dateTo)))

@@ -1,3 +1,4 @@
+import { teamWhere } from '../auth/team-scope'
 import { prisma } from '../../config/database'
 import { holidaysForUser, dueMinutes, contractHoursOn } from '../holidays/holidays.service'
 
@@ -38,7 +39,7 @@ function employedAt(p: Person, t: Date) {
 
 export async function getOverview(unit?: string) {
   const people: Person[] = await prisma.user.findMany({
-    where: { role: 'EMPLOYEE', ...(unit ? { unit } : {}) },
+    where: { role: 'EMPLOYEE', ...(unit ? { unit } : {}), ...(await teamWhere()) },
     select: {
       id: true, name: true, isActive: true, hireDate: true, birthDate: true,
       terminationDate: true, createdAt: true, contractHours: true, previousContractHours: true, contractHoursFrom: true, workSchedule: true, unit: true,

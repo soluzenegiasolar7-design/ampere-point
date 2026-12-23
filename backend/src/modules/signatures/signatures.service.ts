@@ -1,3 +1,4 @@
+import { teamWhere } from '../auth/team-scope'
 import crypto from 'crypto'
 import { SignedDocKind } from '@prisma/client'
 import { prisma } from '../../config/database'
@@ -176,7 +177,7 @@ export async function signDocument(userId: string, kind: SignedDocKind, year: nu
 
 export async function teamStatus(year: number, month: number, unit?: string) {
   const users = await prisma.user.findMany({
-    where: { role: 'EMPLOYEE', isActive: true, ...(unit ? { unit } : {}) },
+    where: { role: 'EMPLOYEE', isActive: true, ...(unit ? { unit } : {}), ...(await teamWhere()) },
     select: { id: true, name: true, unit: true, hireDate: true, createdAt: true },
     orderBy: { name: 'asc' },
   })

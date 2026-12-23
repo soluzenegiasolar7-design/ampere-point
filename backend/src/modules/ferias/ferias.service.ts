@@ -1,3 +1,4 @@
+import { teamWhere } from '../auth/team-scope'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../../config/database'
 import { logActivity } from '../activities/activities.service'
@@ -92,7 +93,7 @@ export async function montarPainel(opts: { unit?: string; includeInactive?: bool
   await garantirPeriodos(undefined, hoje)
   const locais = await feriadosLocais()
   const users = await prisma.user.findMany({
-    where: staffWhere(opts.unit, opts.includeInactive),
+    where: { ...staffWhere(opts.unit, opts.includeInactive), ...(await teamWhere()) },
     orderBy: { name: 'asc' },
     select: {
       id: true, name: true, jobTitle: true, unit: true, hireDate: true, isActive: true,
