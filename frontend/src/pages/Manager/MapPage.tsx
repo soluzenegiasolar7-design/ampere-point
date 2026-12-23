@@ -702,9 +702,10 @@ export default function MapPage() {
                     <Edit2 size={13} className="text-slate-500 shrink-0 ml-2" />
                   </div>
                   <p className="text-xs text-slate-500 truncate">{emp.email}</p>
-                  <div className="flex items-center gap-2 mt-2">
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
                     <Badge variant="default">{emp.unit}</Badge>
-                    <Badge variant={emp.role === 'MANAGER' ? 'warning' : 'info'}>{emp.role === 'MANAGER' ? 'Gestor' : 'Vendedor'}</Badge>
+                    {emp.role === 'MANAGER' && <Badge variant="warning">Gestor</Badge>}
+                    <Badge variant={(emp as any).jobTitle ? 'info' : 'default'}>{(emp as any).jobTitle || 'Sem função'}</Badge>
                   </div>
                 </div>
               ))}
@@ -721,9 +722,10 @@ export default function MapPage() {
                         <Edit2 size={13} className="text-slate-500 shrink-0 ml-2" />
                       </div>
                       <p className="text-xs text-slate-500 truncate">{emp.email}</p>
-                      <div className="flex items-center gap-2 mt-2">
+                      <div className="flex flex-wrap items-center gap-2 mt-2">
                         {emp.unit && <Badge variant="default">{emp.unit}</Badge>}
                         <Badge variant="warning">{emp.role === 'ADMIN' ? 'Admin' : emp.role === 'ACCOUNTANT' ? 'Contabilidade' : 'Gestor'}</Badge>
+                        {(emp as any).jobTitle && <Badge variant="info">{(emp as any).jobTitle}</Badge>}
                       </div>
                     </div>
                   ))}
