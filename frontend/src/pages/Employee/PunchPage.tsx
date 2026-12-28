@@ -5,7 +5,6 @@ import {
   ChevronDown, FileText, Download, Sliders, TrendingUp, Paperclip, Moon
 } from 'lucide-react'
 import { api, photoUrl } from '../../services/api'
-import { partialSuffix } from '../../utils/absence'
 import { useAuthStore } from '../../stores/auth.store'
 import { useSocket } from '../../hooks/useSocket'
 import { useGPS } from '../../hooks/useGPS'
@@ -742,7 +741,7 @@ export default function PunchPage() {
                           <div key={a.id} className="flex items-center justify-between bg-slate-100 rounded-lg px-3 py-2">
                             <div className="min-w-0">
                               <p className="text-xs text-slate-600">
-                                {a.type === 'ATESTADO' ? 'Atestado' : a.type === 'FALTA' ? 'Falta' : 'Abonada'} · {new Date(a.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}{a.endDate ? ` a ${new Date(a.endDate).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}` : ''}{partialSuffix(a)}
+                                {a.type === 'ATESTADO' ? 'Atestado' : a.type === 'FALTA' ? 'Falta' : 'Abonada'} · {new Date(a.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}{a.endDate ? ` a ${new Date(a.endDate).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}` : ''}
                               </p>
                               {a.reviewNote && <p className="text-xs text-slate-500 truncate">Gestor: {a.reviewNote}</p>}
                             </div>
