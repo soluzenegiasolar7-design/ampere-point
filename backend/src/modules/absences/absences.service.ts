@@ -9,10 +9,20 @@ export async function createAbsence(data: {
   userId: string; date: Date; endDate?: Date | null; type: AbsenceType
   reason?: string; attachmentData?: Buffer; attachmentName?: string
   approvedBy?: string
+  partial?: 'MANHA' | 'TARDE' | 'HORARIO'; startTime?: string; endTime?: string
 }) {
   const endDate = data.endDate && dayKey(data.endDate) !== dayKey(data.date) ? data.endDate : null
   if (endDate && endDate < data.date) throw new AppError('A data final não pode ser antes da data inicial', 400)
   if (endDate && calendarKeys(data.date, endDate).length > MAX_PERIOD_DAYS) throw new AppError(`Período máximo de ${MAX_PERIOD_DAYS} dias`, 400)
+
+  const partial = data.partial ?? null
+  if (partial && endDate) throw new AppError('Ausência parcial vale para um dia só', 400)
+  if (partial === 'HORARIO') {
+    if (!data.startTime || !data.endTime) throw new AppError('Informe a hora de início e a hora final da ausência', 400)
+    if (data.endTime <= data.startTime) throw new AppError('A hora final precisa ser depois da hora de início', 400)
+  }
+  const startTime = partial === 'HORARIO' ? data.startTime! : null
+  const endTime = partial === 'HORARIO' ? data.endTime! : null
 
   // Não pode sobrepor outra ausência do mesmo colaborador (exceto a do mesmo dia inicial, que é substituída)
   const last = endDate ?? data.date
@@ -33,22 +43,25 @@ export async function createAbsence(data: {
     ? { status: 'APPROVED' as const, reviewedBy: data.approvedBy, reviewedAt: new Date() }
     : { status: 'PENDING' as const, reviewedBy: null, reviewedAt: null }
   const fields = {
-    endDate, type: data.type, reason: data.reason, ...review,
+    endDate, partial, startTime, endTime, type: data.type, reason: data.reason, ...review,
     ...(attachmentData && { attachmentData, attachmentName: data.attachmentName }),
   }
+  const previous = await prisma.absence.findUnique({
+    where: { userId_date: { userId: data.userId, date: data.date } }, select: { status: true },
+  })
   const saved = await prisma.absence.upsert({
     where: { userId_date: { userId: data.userId, date: data.date } },
     create: { userId: data.userId, date: data.date, ...fields },
     update: fields,
-    select: { id: true, userId: true, date: true, endDate: true, type: true, reason: true, status: true, createdAt: true },
+    select: { id: true, userId: true, date: true, endDate: true, partial: true, startTime: true, endTime: true, type: true, reason: true, status: true, createdAt: true },
   })
   const scheduled = await scheduledKeys(data.userId, data.date, endDate)
-  return { ...saved, calendarDays: calendarKeys(data.date, endDate).length, scheduledDays: scheduled.length }
+  return { ...saved, calendarDays: calendarKeys(data.date, endDate).length, scheduledDays: scheduled.length, replaced: !!previous && previous.status !== 'REJECTED' }
 }
 
 // Nunca selecionar attachmentData nas listagens: o arquivo vai só pela rota de download.
 const listSelect = {
-  id: true, date: true, endDate: true, type: true, reason: true, status: true,
+  id: true, date: true, endDate: true, partial: true, startTime: true, endTime: true, type: true, reason: true, status: true,
   reviewedAt: true, reviewNote: true, attachmentName: true, createdAt: true,
 } as const
 

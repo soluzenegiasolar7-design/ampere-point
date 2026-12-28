@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { FileText, AlertCircle, Umbrella, Coffee, Clock, TrendingUp, Upload, Check, X, Pencil, Trash2, Search, Wrench, CalendarDays, PenLine
 } from 'lucide-react'
 import { api } from '../../services/api'
+import { partialSuffix } from '../../utils/absence'
 import { Button } from '../../components/ui/Button'
 import { Badge } from '../../components/ui/Badge'
 import { Spinner } from '../../components/ui/Spinner'
@@ -62,6 +63,10 @@ export default function HRPanel({ employees }: Props) {
   const [absMsg, setAbsMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [absSaving, setAbsSaving] = useState(false)
   const [absType, setAbsType] = useState('FALTA')
+  const [absDuration, setAbsDuration] = useState<'DIA' | 'MEIO' | 'HORARIO'>('DIA')
+  const [absHalf, setAbsHalf] = useState<'MANHA' | 'TARDE'>('MANHA')
+  const [absStart, setAbsStart] = useState('')
+  const [absFinish, setAbsFinish] = useState('')
   const [absReason, setAbsReason] = useState('')
 
   // Férias
@@ -153,22 +158,26 @@ export default function HRPanel({ employees }: Props) {
   async function createAbsence(e: React.FormEvent) {
     e.preventDefault()
     setAbsMsg(null)
-    if (absEnd && absEnd < absDate) { setAbsMsg({ ok: false, text: 'A data final não pode ser antes da inicial' }); return }
+    const wholeDay = absDuration === 'DIA'
+    if (absDuration === 'HORARIO' && absFinish <= absStart) { setAbsMsg({ ok: false, text: 'A hora final precisa ser depois da hora de início' }); return }
+    if (wholeDay && absEnd && absEnd < absDate) { setAbsMsg({ ok: false, text: 'A data final não pode ser antes da inicial' }); return }
     if (absFile && absFile.size > 10 * 1024 * 1024) { setAbsMsg({ ok: false, text: 'Arquivo muito grande (máximo 10 MB)' }); return }
     setAbsSaving(true)
     try {
       const fd = new FormData()
       fd.append('userId', absUserId)
       fd.append('date', absDate)
-      if (absEnd && absEnd !== absDate) fd.append('endDate', absEnd)
+      if (wholeDay && absEnd && absEnd !== absDate) fd.append('endDate', absEnd)
+      if (absDuration === 'MEIO') fd.append('partial', absHalf)
+      if (absDuration === 'HORARIO') { fd.append('partial', 'HORARIO'); fd.append('startTime', absStart); fd.append('endTime', absFinish) }
       fd.append('type', absType)
       if (absReason) fd.append('reason', absReason)
       if (absFile) fd.append('attachment', absFile)
       const { data } = await api.post('/api/absences', fd)
       const label = ABSENCE_LABEL[absType] ?? absType
-      const just = absType !== 'FALTA' ? ` · ${data.scheduledDays} dia(s) da escala justificado(s)` : ''
-      setAbsMsg({ ok: true, text: `${label} lançado: ${data.calendarDays} dia(s)${just}` })
-      setAbsDate(''); setAbsEnd(''); setAbsReason(''); setAbsFile(null)
+      const just = wholeDay && absType !== 'FALTA' ? ` · ${data.scheduledDays} dia(s) da escala justificado(s)` : ''
+      setAbsMsg({ ok: true, text: `Lançamento salvo: ${label}${wholeDay ? ` · ${data.calendarDays} dia(s)` : partialSuffix(data)}${just}${data.replaced ? ' · substituiu o lançamento anterior deste dia' : ''}` })
+      setAbsDate(''); setAbsEnd(''); setAbsStart(''); setAbsFinish(''); setAbsReason(''); setAbsFile(null)
       const inp = document.getElementById('abs-file') as HTMLInputElement | null; if (inp) inp.value = ''
       loadTab()
     } catch (err: any) {
@@ -365,8 +374,32 @@ export default function HRPanel({ employees }: Props) {
                   <option value="ABONADA">Abonada</option>
                 </select>
               </div>
-              <div><label className={labelCls}>Data inicial</label><input type="date" value={absDate} onChange={e => { setAbsDate(e.target.value); if (!absEnd || absEnd < e.target.value) setAbsEnd(e.target.value) }} className={inputCls} required /></div>
-              <div><label className={labelCls}>Data final</label><input type="date" value={absEnd} min={absDate || undefined} onChange={e => setAbsEnd(e.target.value)} className={inputCls} /></div>
+              <div className="col-span-2">
+                <span className={labelCls}>Duração</span>
+                <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-200 p-1" role="group" aria-label="Duração da ausência">
+                  {([['DIA', 'Dia inteiro'], ['MEIO', 'Meio expediente'], ['HORARIO', 'Por horário']] as const).map(([id, label]) => (
+                    <button key={id} type="button" aria-pressed={absDuration === id} onClick={() => setAbsDuration(id)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${absDuration === id ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{label}</button>
+                  ))}
+                </div>
+              </div>
+              <div className={absDuration === 'HORARIO' ? 'col-span-2' : ''}><label className={labelCls}>{absDuration === 'DIA' ? 'Data inicial' : 'Data'}</label><input type="date" value={absDate} onChange={e => { setAbsDate(e.target.value); if (!absEnd || absEnd < e.target.value) setAbsEnd(e.target.value) }} className={inputCls} required /></div>
+              {absDuration === 'MEIO' && (
+                <div>
+                  <label className={labelCls}>Período da ausência</label>
+                  <select value={absHalf} onChange={e => setAbsHalf(e.target.value as 'MANHA' | 'TARDE')} className={inputCls}>
+                    <option value="MANHA">Manhã</option>
+                    <option value="TARDE">Tarde</option>
+                  </select>
+                </div>
+              )}
+              {absDuration === 'HORARIO' && (
+                <>
+                  <div><label className={labelCls}>Hora de início</label><input type="time" value={absStart} onChange={e => setAbsStart(e.target.value)} className={inputCls} required /></div>
+                  <div><label className={labelCls}>Hora final</label><input type="time" value={absFinish} onChange={e => setAbsFinish(e.target.value)} className={inputCls} required /></div>
+                </>
+              )}
+              {absDuration === 'DIA' && <div><label className={labelCls}>Data final</label><input type="date" value={absEnd} min={absDate || undefined} onChange={e => setAbsEnd(e.target.value)} className={inputCls} /></div>}
             </div>
             <div>
               <label className={labelCls}>Atestado / documento (foto ou PDF, opcional)</label>
@@ -374,7 +407,8 @@ export default function HRPanel({ employees }: Props) {
                 className="w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-orange-50 file:px-3 file:py-2 file:text-orange-700 file:font-semibold" />
             </div>
             <input type="text" placeholder="Motivo (opcional)" value={absReason} onChange={e => setAbsReason(e.target.value)} className={inputCls} />
-            {absType !== 'FALTA' && <p className="text-xs text-slate-500">Os dias da escala (seg. a sex., fora feriados) dentro do período ficam justificados e não contam como horas devedoras.</p>}
+            {absDuration !== 'DIA' && <p className="text-xs text-slate-500">Só o período ausente deixa de ser cobrado no banco de horas; o restante da jornada continua valendo.</p>}
+            {absDuration === 'DIA' && absType !== 'FALTA' && <p className="text-xs text-slate-500">Os dias da escala (seg. a sex., fora feriados) dentro do período ficam justificados e não contam como horas devedoras.</p>}
             {absMsg && <p className={`text-xs ${absMsg.ok ? 'text-green-700' : 'text-red-600'}`}>{absMsg.text}</p>}
             <Button type="submit" size="sm" loading={absSaving}>Lançar</Button>
           </form>
@@ -383,7 +417,7 @@ export default function HRPanel({ employees }: Props) {
               <div key={a.id} className="flex items-center justify-between bg-slate-50 rounded-xl p-3">
                 <div>
                   <p className="text-sm font-medium text-slate-900">{a.user?.name}</p>
-                  <p className="text-xs text-slate-500">{fmtDate(a.date)}{a.endDate ? ` a ${fmtDate(a.endDate)}` : ''} · {ABSENCE_LABEL[a.type] ?? a.type}{a.reason ? ` · ${a.reason}` : ''}</p>
+                  <p className="text-xs text-slate-500">{fmtDate(a.date)}{a.endDate ? ` a ${fmtDate(a.endDate)}` : ''} · {ABSENCE_LABEL[a.type] ?? a.type}{partialSuffix(a)}{a.reason ? ` · ${a.reason}` : ''}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   {a.attachmentName && (

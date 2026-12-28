@@ -1,3 +1,4 @@
+import { partialLabel } from '../absences/absence-days'
 import { prisma } from '../../config/database'
 
 // Registro de atividades. Gravar nunca pode derrubar a operação principal:
@@ -85,14 +86,14 @@ export const activity = {
   }),
 
   absenceCreated: (actorId: string, id: string) => safe(async () => {
-    const b = await prisma.absence.findUnique({ where: { id }, select: { userId: true, date: true, endDate: true, type: true, reason: true } })
+    const b = await prisma.absence.findUnique({ where: { id }, select: { userId: true, date: true, endDate: true, type: true, reason: true, partial: true, startTime: true, endTime: true } })
     if (!b) return
     const own = actorId === b.userId
     await logActivity({
       actorId, targetUserId: b.userId, category: 'SOLICITACOES', action: own ? 'ATESTADO_ENVIADO' : 'AUSENCIA_LANCADA', entityId: id,
       summary: own
         ? `Enviou atestado de ${day(b.date)}${b.endDate ? ' a ' + day(b.endDate) : ''}${quote('motivo', b.reason)}`
-        : `Lançou ${ABSENCE_LABEL[b.type]} ${b.endDate ? `de ${day(b.date)} a ${day(b.endDate)}` : `em ${day(b.date)}`}${quote('motivo', b.reason)}`,
+        : `Lançou ${ABSENCE_LABEL[b.type]} ${b.endDate ? `de ${day(b.date)} a ${day(b.endDate)}` : `em ${day(b.date)}`}${partialLabel(b) ? ` (${partialLabel(b)})` : ''}${quote('motivo', b.reason)}`,
     })
   }),
 

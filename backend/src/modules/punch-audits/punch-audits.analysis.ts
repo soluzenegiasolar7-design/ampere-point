@@ -1,5 +1,6 @@
 import { AuditSeverity, PunchType } from '@prisma/client'
 import { prisma } from '../../config/database'
+import { partialLabel } from '../absences/absence-days'
 import { holidaysForUser, HOLIDAY_LABEL, scheduleMinutes } from '../holidays/holidays.service'
 
 // Regras da análise automática da auditoria de ponto.
@@ -111,7 +112,7 @@ async function loadPeriod(userId: string, startKey: string, endKey: string) {
     }),
     prisma.absence.findMany({
       where: { userId, status: 'APPROVED', date: { lte: endDate }, OR: [{ endDate: { gte: startDate } }, { endDate: null, date: { gte: startDate } }] },
-      select: { date: true, endDate: true, type: true },
+      select: { date: true, endDate: true, type: true, partial: true, startTime: true, endTime: true },
     }),
     prisma.dayOff.findMany({ where: { userId, status: 'APPROVED', date: { gte: startDate, lte: endDate } }, select: { date: true } }),
     prisma.vacation.findMany({
@@ -139,7 +140,14 @@ async function loadPeriod(userId: string, startKey: string, endKey: string) {
     for (let k = calendarDayKey(v.startDate); k <= last; k = addDays(k, 1)) leave.set(k, 'Férias')
   }
   for (const d of dayOffs) leave.set(calendarDayKey(d.date), 'Folga')
+  // ausência parcial não dispensa o dia, só explica as batidas que faltam
+  const partialLeave = new Map<string, string>()
   for (const a of absences) {
+    const part = partialLabel(a)
+    if (part) {
+      partialLeave.set(calendarDayKey(a.date), `${ABSENCE_LABEL[a.type] ?? 'Ausência'} (${part})`)
+      continue
+    }
     const last = calendarDayKey(a.endDate ?? a.date)
     for (let k = calendarDayKey(a.date); k <= last; k = addDays(k, 1)) leave.set(k, ABSENCE_LABEL[a.type] ?? 'Ausência')
   }
@@ -151,6 +159,7 @@ async function loadPeriod(userId: string, startKey: string, endKey: string) {
     user,
     byDay,
     leave,
+    partialLeave,
     adjustments,
     adjustedPunch,
     holidays,
@@ -186,7 +195,7 @@ function isWeekdayKey(key: string, schedule: string) {
 export async function analyzePeriod(userId: string, startKey: string, endKey: string): Promise<AnalyzedFinding[]> {
   const p = await loadPeriod(userId, startKey, endKey)
   if (!p) return []
-  const { byDay, leave, adjustments, adjustedPunch, holidays, todayKey, hireKey, contractMin, schedule } = p
+  const { byDay, leave, partialLeave, adjustments, adjustedPunch, holidays, todayKey, hireKey, contractMin, schedule } = p
 
   const findings: AnalyzedFinding[] = []
   const add = (dateKey: string, type: FindingType, severity: AuditSeverity, description: string, refId: string | null = null) =>
@@ -207,7 +216,9 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
         } else {
           add(key, 'DIA_SEM_PONTO', 'CRITICAL', holiday?.type === 'DIA_UTIL'
             ? `Dia útil combinado (${holiday.name}) sem nenhuma batida e sem falta, atestado, folga ou férias aprovados.`
-            : 'Dia útil sem nenhuma batida e sem falta, atestado, folga ou férias aprovados.')
+            : partialLeave.has(key)
+              ? `Dia útil sem nenhuma batida, mas a ausência aprovada é só parcial: ${partialLeave.get(key)}.`
+              : 'Dia útil sem nenhuma batida e sem falta, atestado, folga ou férias aprovados.')
         }
       }
       continue
@@ -227,8 +238,9 @@ export async function analyzePeriod(userId: string, startKey: string, endKey: st
       const missing = SEQUENCE.slice(types.length).map(t => PUNCH_LABEL[t]).join(', ')
       // meio expediente/dia liberado: em feriado e ponto facultativo a batida incompleta é só informativa
       const reduced = isFeriado || isFacultativo
-      add(key, 'BATIDAS_INCOMPLETAS', reduced ? 'INFO' : 'WARNING',
-        `${types.length} de 4 batidas — faltando: ${missing}.${reduced ? ` Dia de ${isFeriado ? 'feriado' : 'ponto facultativo'} (${holiday!.name}).` : ''}`)
+      const part = partialLeave.get(key)
+      add(key, 'BATIDAS_INCOMPLETAS', reduced || part ? 'INFO' : 'WARNING',
+        `${types.length} de 4 batidas — faltando: ${missing}.${reduced ? ` Dia de ${isFeriado ? 'feriado' : 'ponto facultativo'} (${holiday!.name}).` : ''}${part ? ` ${part}.` : ''}`)
     }
 
     // ── jornada e intervalo
@@ -306,7 +318,7 @@ export interface SheetRow {
 export async function buildSheet(userId: string, startKey: string, endKey: string): Promise<SheetRow[]> {
   const p = await loadPeriod(userId, startKey, endKey)
   if (!p) return []
-  const { byDay, leave, adjustedPunch, holidays, todayKey, hireKey, schedule } = p
+  const { byDay, leave, partialLeave, adjustedPunch, holidays, todayKey, hireKey, schedule } = p
 
   const rows: SheetRow[] = []
   const first = startKey > hireKey ? startKey : hireKey
@@ -318,6 +330,7 @@ export async function buildSheet(userId: string, startKey: string, endKey: strin
     const notes: string[] = []
     if (holiday) notes.push(`${HOLIDAY_LABEL[holiday.type]}: ${holiday.name}`)
     if (leaveLabel) notes.push(leaveLabel)
+    if (partialLeave.has(key)) notes.push(partialLeave.get(key)!)
 
     const punches: SheetRow['punches'] = {}
     const extraPunches: SheetRow['extraPunches'] = []

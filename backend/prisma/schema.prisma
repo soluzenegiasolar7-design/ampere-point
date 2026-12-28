@@ -222,6 +222,10 @@ model Absence {
   date           DateTime
   // último dia do atestado/ausência (null = um dia só, igual a date)
   endDate        DateTime?
+  // ausência parcial: MANHA | TARDE (meio expediente) ou HORARIO (startTime a endTime, "HH:MM"); null = dia inteiro
+  partial        String?
+  startTime      String?
+  endTime        String?
   type           AbsenceType   @default(FALTA)
   reason         String?
   attachmentData Bytes?

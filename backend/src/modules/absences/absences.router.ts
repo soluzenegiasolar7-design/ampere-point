@@ -12,12 +12,17 @@ const router = Router()
 router.use(requireAuth)
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
 
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+
 const createSchema = z.object({
   userId: z.string().optional(),
   date: z.string(),
   endDate: z.string().optional(),
   type: z.enum(['FALTA', 'ATESTADO', 'ABONADA']).default('FALTA'),
   reason: z.string().optional(),
+  partial: z.enum(['MANHA', 'TARDE', 'HORARIO']).optional(),
+  startTime: z.string().regex(HHMM, 'Hora inválida').optional(),
+  endTime: z.string().regex(HHMM, 'Hora inválida').optional(),
 })
 
 const ALLOWED_MIME = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
@@ -44,6 +49,8 @@ router.post('/', upload.single('attachment'), async (req: Request, res: Response
       date: new Date(data.date),
       endDate: data.endDate ? new Date(data.endDate) : null,
       type: (isManager ? data.type : 'ATESTADO') as any,
+      // ausência parcial só é lançada pelo gestor/RH
+      ...(isManager && { partial: data.partial, startTime: data.startTime, endTime: data.endTime }),
       // lançado pelo gestor/RH já vale; enviado pelo colaborador aguarda aprovação
       approvedBy: isManager ? auth.userId : undefined,
       reason: data.reason,

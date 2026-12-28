@@ -1,7 +1,7 @@
 import { teamWhere } from '../auth/team-scope'
 import { prisma } from '../../config/database'
 import { AppError } from '../../shared/errors/AppError'
-import { justifiedKeys, dayKey } from '../absences/absence-days'
+import { justifiedKeys, partialAbsences, partialMinutes, dayKey } from '../absences/absence-days'
 import { holidaysForUser, dueMinutes, contractHoursOn } from '../holidays/holidays.service'
 
 const EXPIRATION_WINDOW_MONTHS = 6
@@ -39,6 +39,8 @@ async function calcAccrual(userId: string, from: Date, to: Date) {
 
   // dias cobertos por atestado ou falta abonada aprovados não geram horas devedoras
   const justified = await justifiedKeys(userId, from, to)
+  // meia falta ou ausência por horário: só o período ausente deixa de ser cobrado
+  const partials = await partialAbsences(userId, from, to)
   // fim de semana e feriado fora da escala: não cobram jornada, tudo o que for trabalhado é extra
   const holidays = await holidaysForUser(user.unit, from, to)
   let totalWorkedMinutes = 0
@@ -59,6 +61,11 @@ async function calcAccrual(userId: string, from: Date, to: Date) {
       const expected = Math.min(due, wd.totalMinutes)
       totalExpectedMinutes += expected
       justifiedMinutes += due - expected
+    } else if (partials.has(dayKey(wd.date))) {
+      const missing = Math.max(0, due - wd.totalMinutes)
+      const excused = Math.min(missing, partialMinutes(partials.get(dayKey(wd.date))!, fullDue))
+      totalExpectedMinutes += due - excused
+      justifiedMinutes += excused
     } else {
       totalExpectedMinutes += due
     }

@@ -25,11 +25,41 @@ export async function scheduledKeys(userId: string, start: Date, end: Date | nul
   return calendarKeys(start, end).filter(k => isScheduledDay(k, holidays, user?.workSchedule))
 }
 
-/** Dias justificados (atestado ou falta abonada aprovados) de um colaborador entre from e to. */
+export interface PartialAbsence { partial: string | null; startTime: string | null; endTime: string | null }
+
+const toMinutes = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m }
+
+/** Minutos da jornada do dia (due) que a ausência parcial cobre. */
+export function partialMinutes(a: PartialAbsence, due: number) {
+  if (a.partial === 'HORARIO' && a.startTime && a.endTime) return Math.min(due, Math.max(0, toMinutes(a.endTime) - toMinutes(a.startTime)))
+  return Math.round(due / 2)
+}
+
+/** Texto da ausência parcial; null quando é o dia inteiro. */
+export function partialLabel(a: PartialAbsence) {
+  if (a.partial === 'MANHA') return 'meio expediente, manhã'
+  if (a.partial === 'TARDE') return 'meio expediente, tarde'
+  if (a.partial === 'HORARIO') return `das ${a.startTime} às ${a.endTime}`
+  return null
+}
+
+/**
+ * Ausências parciais aprovadas por dia. Vale para qualquer tipo, inclusive FALTA:
+ * falta não desconta do banco de horas, então o período ausente não vira hora devedora.
+ */
+export async function partialAbsences(userId: string, from: Date, to: Date) {
+  const rows = await prisma.absence.findMany({
+    where: { userId, status: 'APPROVED', partial: { not: null }, date: { gte: keyToDate(dayKey(from)), lte: to } },
+    select: { date: true, partial: true, startTime: true, endTime: true },
+  })
+  return new Map<string, PartialAbsence>(rows.map(r => [dayKey(r.date), r]))
+}
+
+/** Dias inteiros justificados (atestado ou falta abonada aprovados) de um colaborador entre from e to. */
 export async function justifiedKeys(userId: string, from: Date, to: Date) {
   const rows = await prisma.absence.findMany({
     where: {
-      userId, status: 'APPROVED', type: { in: ['ATESTADO', 'ABONADA'] }, date: { lte: to },
+      userId, status: 'APPROVED', partial: null, type: { in: ['ATESTADO', 'ABONADA'] }, date: { lte: to },
       OR: [{ endDate: { gte: from } }, { endDate: null, date: { gte: from } }],
     },
     select: { date: true, endDate: true },
