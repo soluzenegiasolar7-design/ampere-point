@@ -37,8 +37,10 @@ router.post('/', upload.single('attachment'), async (req: Request, res: Response
     const data = createSchema.parse(req.body)
     const isManager = ['ADMIN', 'MANAGER'].includes(auth.userRole)
     const targetUserId = isManager && data.userId ? data.userId : auth.userId
-    // Funcionário só pode enviar atestado, e precisa anexar o documento.
-    if (!isManager && !req.file) throw new AppError('Anexe a foto ou o PDF do atestado', 400)
+    // Funcionário envia atestado (com documento) ou avisa falta (com motivo); abonar é decisão do gestor.
+    const type = isManager || data.type === 'FALTA' ? data.type : 'ATESTADO'
+    if (!isManager && type === 'ATESTADO' && !req.file) throw new AppError('Anexe a foto ou o PDF do atestado', 400)
+    if (!isManager && type === 'FALTA' && !data.reason?.trim()) throw new AppError('Informe o motivo da falta', 400)
     const fileExt = req.file?.originalname.split('.').pop()?.toLowerCase() ?? ''
     if (req.file && !ALLOWED_MIME.includes(req.file.mimetype) && !MIME_BY_EXT[fileExt]) {
       throw new AppError('Formato não aceito. Envie foto (JPG, PNG, HEIC) ou PDF', 400)
@@ -48,11 +50,11 @@ router.post('/', upload.single('attachment'), async (req: Request, res: Response
       userId: targetUserId,
       date: new Date(data.date),
       endDate: data.endDate ? new Date(data.endDate) : null,
-      type: (isManager ? data.type : 'ATESTADO') as any,
-      // ausência parcial só é lançada pelo gestor/RH
-      ...(isManager && { partial: data.partial, startTime: data.startTime, endTime: data.endTime }),
-      // lançado pelo gestor/RH já vale; enviado pelo colaborador aguarda aprovação
+      type,
+      partial: data.partial, startTime: data.startTime, endTime: data.endTime,
+      // lançado pelo gestor/RH já vale; do colaborador, atestado é abonado direto e falta aguarda aprovação
       approvedBy: isManager ? auth.userId : undefined,
+      autoApprove: !isManager && type === 'ATESTADO',
       reason: data.reason,
       attachmentData: req.file?.buffer,
       attachmentName: req.file?.originalname,

@@ -4,7 +4,7 @@ import { requireAuth, requireRole, AuthRequest } from '../auth/auth.middleware'
 import { getScope, scopeUnit, assertUserInScope, filterRowsByScope, assertOwnerInScope, allowedUserIds } from '../auth/scope'
 import { prisma } from '../../config/database'
 import { activity } from '../activities/activities.service'
-import { createAdjustment, listMyAdjustments, listAllAdjustments, reviewAdjustment } from './time-adjustments.service'
+import { createAdjustment, createDayAdjustments, myMonth, listMyAdjustments, listAllAdjustments, reviewAdjustment } from './time-adjustments.service'
 import { AppError } from '../../shared/errors/AppError'
 
 const router = Router()
@@ -33,6 +33,31 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     })
     await activity.adjustmentRequested((req as AuthRequest).userId, created.id)
     res.status(201).json(created)
+  } catch (e) { next(e) }
+})
+
+// vários horários do mesmo dia num pedido só (calendário do colaborador)
+router.post('/day', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = z.object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      reason: z.string().trim().min(10, 'Explique o motivo com pelo menos 10 caracteres'),
+      punches: z.array(z.object({
+        punchType: createSchema.shape.punchType,
+        requestedTime: createSchema.shape.requestedTime,
+      })).min(1).max(4),
+    }).parse(req.body)
+    const userId = (req as AuthRequest).userId
+    const created = await createDayAdjustments({ userId, ...data })
+    for (const c of created) await activity.adjustmentRequested(userId, c.id)
+    res.status(201).json(created)
+  } catch (e) { next(e) }
+})
+
+router.get('/my/month', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).parse(req.query.month)
+    res.json(await myMonth((req as AuthRequest).userId, month))
   } catch (e) { next(e) }
 })
 

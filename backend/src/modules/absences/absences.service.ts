@@ -9,6 +9,7 @@ export async function createAbsence(data: {
   userId: string; date: Date; endDate?: Date | null; type: AbsenceType
   reason?: string; attachmentData?: Buffer; attachmentName?: string
   approvedBy?: string
+  autoApprove?: boolean   // atestado do colaborador: já entra abonado, sem revisor
   partial?: 'MANHA' | 'TARDE' | 'HORARIO'; startTime?: string; endTime?: string
 }) {
   const endDate = data.endDate && dayKey(data.endDate) !== dayKey(data.date) ? data.endDate : null
@@ -39,16 +40,24 @@ export async function createAbsence(data: {
   }
 
   const attachmentData = data.attachmentData as unknown as Uint8Array<ArrayBuffer> | undefined
-  const review = data.approvedBy
+  const previous = await prisma.absence.findUnique({
+    where: { userId_date: { userId: data.userId, date: data.date } }, select: { status: true },
+  })
+  // atestado recusado pelo gestor e reenviado não se aprova sozinho: volta para a análise dele
+  const auto = data.autoApprove && previous?.status !== 'REJECTED'
+  const review = auto
+    ? { status: 'APPROVED' as const, reviewedBy: null, reviewedAt: new Date() }
+    : data.approvedBy
     ? { status: 'APPROVED' as const, reviewedBy: data.approvedBy, reviewedAt: new Date() }
     : { status: 'PENDING' as const, reviewedBy: null, reviewedAt: null }
   const fields = {
     endDate, partial, startTime, endTime, type: data.type, reason: data.reason, ...review,
     ...(attachmentData && { attachmentData, attachmentName: data.attachmentName }),
   }
-  const previous = await prisma.absence.findUnique({
-    where: { userId_date: { userId: data.userId, date: data.date } }, select: { status: true },
-  })
+  // O envio do colaborador não pode desfazer o que o gestor já aprovou naquele dia
+  if (!data.approvedBy && previous?.status === 'APPROVED') {
+    throw new AppError('Já existe uma ausência aprovada neste dia. Fale com o gestor para alterar', 409)
+  }
   const saved = await prisma.absence.upsert({
     where: { userId_date: { userId: data.userId, date: data.date } },
     create: { userId: data.userId, date: data.date, ...fields },
