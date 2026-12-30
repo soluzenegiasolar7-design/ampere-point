@@ -12,6 +12,7 @@ import { useGPS } from '../../hooks/useGPS'
 import { useCamera } from '../../hooks/useCamera'
 import SignaturesSection from './SignaturesSection'
 import MyVacationSection from './MyVacationSection'
+import PendenciesSection from './PendenciesSection'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
@@ -103,6 +104,11 @@ function RestCard({ rest, now, locked }: { rest: { lastExit: string; earliestRet
   )
 }
 
+const EMPTY_ABSENCE = {
+  type: 'ATESTADO' as 'ATESTADO' | 'FALTA', duration: 'DIA' as 'DIA' | 'MEIO' | 'HORARIO', half: 'MANHA' as 'MANHA' | 'TARDE',
+  date: '', endDate: '', startTime: '', endTime: '', reason: '',
+}
+
 export default function PunchPage() {
   const { user, logout } = useAuthStore()
   const now = useRealtimeClock()
@@ -126,10 +132,12 @@ export default function PunchPage() {
   const [adjustForm, setAdjustForm] = useState({ date: '', punchType: 'ENTRADA', requestedTime: '', reason: '' })
   const [adjustLoading, setAdjustLoading] = useState(false)
   const [myAbsences, setMyAbsences] = useState<any[]>([])
-  const [atestadoForm, setAtestadoForm] = useState({ date: '', endDate: '', reason: '' })
+  const [atestadoForm, setAtestadoForm] = useState(EMPTY_ABSENCE)
   const [atestadoFile, setAtestadoFile] = useState<File | null>(null)
   const [atestadoLoading, setAtestadoLoading] = useState(false)
   const atestadoInputRef = useRef<HTMLInputElement>(null)
+  const absenceSectionRef = useRef<HTMLDivElement>(null)
+  const [pendKey, setPendKey] = useState(0) // recarrega as pendências depois de cada envio
 
   // odômetro
   const [odoKm, setOdoKm] = useState('')
@@ -369,6 +377,7 @@ export default function PunchPage() {
       })
       showToast('success', 'Solicitação de ajuste enviada!')
       setAdjustForm({ date: '', punchType: 'ENTRADA', requestedTime: '', reason: '' })
+      setPendKey(k => k + 1)
     } catch (err: any) {
       showToast('error', err.response?.data?.error || 'Erro ao enviar solicitação')
     } finally {
@@ -376,17 +385,34 @@ export default function PunchPage() {
     }
   }
 
+  const reportAbsence = async (date: string) => {
+    setAtestadoForm({ ...EMPTY_ABSENCE, type: 'FALTA', date, endDate: date })
+    setMeusDadosOpen(true)
+    await loadHRData()
+    requestAnimationFrame(() => absenceSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+  }
+
   const submitAtestado = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (atestadoForm.endDate && atestadoForm.endDate < atestadoForm.date) {
+    const { type, duration } = atestadoForm
+    const isFalta = type === 'FALTA'
+    if (duration === 'HORARIO' && atestadoForm.endTime <= atestadoForm.startTime) {
+      showToast('error', 'A hora final precisa ser depois da hora de início')
+      return
+    }
+    if (duration === 'DIA' && atestadoForm.endDate && atestadoForm.endDate < atestadoForm.date) {
       showToast('error', 'A data final não pode ser antes da inicial')
       return
     }
-    if (!atestadoFile) {
+    if (isFalta && !atestadoForm.reason.trim()) {
+      showToast('error', 'Informe o motivo da falta')
+      return
+    }
+    if (!isFalta && !atestadoFile) {
       showToast('error', 'Anexe a foto ou o PDF do atestado')
       return
     }
-    if (atestadoFile.size > 10 * 1024 * 1024) {
+    if (atestadoFile && atestadoFile.size > 10 * 1024 * 1024) {
       showToast('error', 'Arquivo muito grande (máximo 10 MB)')
       return
     }
@@ -394,19 +420,22 @@ export default function PunchPage() {
     try {
       const fd = new FormData()
       fd.append('date', atestadoForm.date)
-      if (atestadoForm.endDate && atestadoForm.endDate !== atestadoForm.date) fd.append('endDate', atestadoForm.endDate)
-      fd.append('type', 'ATESTADO')
-      if (atestadoForm.reason) fd.append('reason', atestadoForm.reason)
-      fd.append('attachment', atestadoFile)
-      await api.post('/api/absences', fd)
-      showToast('success', 'Atestado enviado! Aguarde a análise do gestor.')
-      setAtestadoForm({ date: '', endDate: '', reason: '' })
+      if (duration === 'DIA' && atestadoForm.endDate && atestadoForm.endDate !== atestadoForm.date) fd.append('endDate', atestadoForm.endDate)
+      if (duration === 'MEIO') fd.append('partial', atestadoForm.half)
+      if (duration === 'HORARIO') { fd.append('partial', 'HORARIO'); fd.append('startTime', atestadoForm.startTime); fd.append('endTime', atestadoForm.endTime) }
+      fd.append('type', type)
+      if (atestadoForm.reason) fd.append('reason', atestadoForm.reason.trim())
+      if (atestadoFile) fd.append('attachment', atestadoFile)
+      const { data: saved } = await api.post('/api/absences', fd)
+      showToast('success', saved.status === 'APPROVED' ? 'Atestado enviado e abonado!' : `${isFalta ? 'Falta enviada' : 'Atestado enviado'}! Aguarde a análise do gestor.`)
+      setAtestadoForm(EMPTY_ABSENCE)
       setAtestadoFile(null)
       if (atestadoInputRef.current) atestadoInputRef.current.value = ''
       const r = await api.get('/api/absences/my')
       setMyAbsences(r.data)
+      setPendKey(k => k + 1)
     } catch (err: any) {
-      showToast('error', err.response?.data?.error || 'Erro ao enviar atestado')
+      showToast('error', err.response?.data?.error || 'Não foi possível enviar')
     } finally {
       setAtestadoLoading(false)
     }
@@ -461,7 +490,7 @@ export default function PunchPage() {
 
         {/* Toast */}
         {toast && (
-          <div className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium border ${
+          <div role="status" className={`sticky top-16 z-10 flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium border ${
             toast.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
               : 'bg-red-50 border-red-200 text-red-600'
@@ -490,6 +519,8 @@ export default function PunchPage() {
           </div>
         )}
         {!restLocked && restActive && !nextPunch && <RestCard rest={rest!} now={nowTick} />}
+
+        <PendenciesSection refreshKey={pendKey} onReportAbsence={reportAbsence} notify={showToast} />
 
         {/* GPS ativo */}
         {isWorking && (
@@ -686,53 +717,94 @@ export default function PunchPage() {
                   </div>
 
                   {/* Atestado */}
-                  <div>
+                  <div ref={absenceSectionRef}>
                     <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3 flex items-center gap-1.5">
-                      <Paperclip size={13} /> Enviar Atestado
+                      <Paperclip size={13} /> Falta ou Atestado
                     </p>
                     <form onSubmit={submitAtestado} className="space-y-3">
+                      <div>
+                        <span className="text-xs text-slate-500 block mb-1.5">Tipo</span>
+                        <div className="flex gap-1 rounded-xl bg-slate-200 p-1" role="group" aria-label="Tipo">
+                          {([['ATESTADO', 'Atestado'], ['FALTA', 'Falta']] as const).map(([id, label]) => (
+                            <button key={id} type="button" aria-pressed={atestadoForm.type === id} onClick={() => setAtestadoForm(f => ({ ...f, type: id }))}
+                              className={`flex-1 rounded-lg px-2 py-2 text-xs font-medium transition-colors ${atestadoForm.type === id ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-600'}`}>{label}</button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <span className="text-xs text-slate-500 block mb-1.5">Duração</span>
+                        <div className="flex gap-1 rounded-xl bg-slate-200 p-1" role="group" aria-label="Duração">
+                          {([['DIA', 'Dia inteiro'], ['MEIO', 'Meio expediente'], ['HORARIO', 'Por horário']] as const).map(([id, label]) => (
+                            <button key={id} type="button" aria-pressed={atestadoForm.duration === id} onClick={() => setAtestadoForm(f => ({ ...f, duration: id }))}
+                              className={`flex-1 rounded-lg px-2 py-2 text-xs font-medium transition-colors ${atestadoForm.duration === id ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-600'}`}>{label}</button>
+                          ))}
+                        </div>
+                      </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-xs text-slate-500 block mb-1.5">Primeiro dia *</label>
+                        <div className={atestadoForm.duration === 'HORARIO' ? 'col-span-2' : ''}>
+                          <label htmlFor="aus-date" className="text-xs text-slate-500 block mb-1.5">{atestadoForm.duration === 'DIA' ? 'Primeiro dia' : 'Data'} *</label>
                           <input
-                            type="date" required
+                            id="aus-date" type="date" required
                             value={atestadoForm.date}
                             onChange={e => { const v = e.target.value; setAtestadoForm(f => ({ ...f, date: v, endDate: !f.endDate || f.endDate < v ? v : f.endDate })) }}
                             className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors"
                           />
                         </div>
-                        <div>
-                          <label className="text-xs text-slate-500 block mb-1.5">Último dia</label>
-                          <input
-                            type="date"
-                            value={atestadoForm.endDate} min={atestadoForm.date || undefined}
-                            onChange={e => setAtestadoForm(f => ({ ...f, endDate: e.target.value }))}
-                            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors"
-                          />
-                        </div>
+                        {atestadoForm.duration === 'DIA' && (
+                          <div>
+                            <label htmlFor="aus-end" className="text-xs text-slate-500 block mb-1.5">Último dia</label>
+                            <input
+                              id="aus-end" type="date"
+                              value={atestadoForm.endDate} min={atestadoForm.date || undefined}
+                              onChange={e => setAtestadoForm(f => ({ ...f, endDate: e.target.value }))}
+                              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors"
+                            />
+                          </div>
+                        )}
+                        {atestadoForm.duration === 'MEIO' && (
+                          <div>
+                            <label htmlFor="aus-half" className="text-xs text-slate-500 block mb-1.5">Período ausente *</label>
+                            <select id="aus-half" value={atestadoForm.half} onChange={e => setAtestadoForm(f => ({ ...f, half: e.target.value as 'MANHA' | 'TARDE' }))} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors">
+                              <option value="MANHA">Manhã</option>
+                              <option value="TARDE">Tarde</option>
+                            </select>
+                          </div>
+                        )}
+                        {atestadoForm.duration === 'HORARIO' && (
+                          <>
+                            <div>
+                              <label htmlFor="aus-startTime" className="text-xs text-slate-500 block mb-1.5">Hora de início *</label>
+                              <input id="aus-startTime" type="time" required value={atestadoForm.startTime} onChange={e => setAtestadoForm(f => ({ ...f, startTime: e.target.value }))} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors" />
+                            </div>
+                            <div>
+                              <label htmlFor="aus-endTime" className="text-xs text-slate-500 block mb-1.5">Hora final *</label>
+                              <input id="aus-endTime" type="time" required value={atestadoForm.endTime} onChange={e => setAtestadoForm(f => ({ ...f, endTime: e.target.value }))} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors" />
+                            </div>
+                          </>
+                        )}
                       </div>
                       <div>
-                        <label className="text-xs text-slate-500 block mb-1.5">Foto ou PDF do atestado *</label>
+                        <label className="text-xs text-slate-500 block mb-1.5">Foto ou PDF {atestadoForm.type === 'FALTA' ? <span className="text-slate-600">(opcional)</span> : 'do atestado *'}</label>
                         <input
                           ref={atestadoInputRef}
-                          type="file" required
+                          type="file" required={atestadoForm.type !== 'FALTA'}
                           accept="image/*,application/pdf"
                           onChange={e => setAtestadoFile(e.target.files?.[0] ?? null)}
                           className="w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-orange-50 file:px-3 file:py-2 file:text-orange-700 file:font-semibold"
                         />
                       </div>
                       <div>
-                        <label className="text-xs text-slate-500 block mb-1.5">Observação <span className="text-slate-600">(opcional)</span></label>
+                        <label className="text-xs text-slate-500 block mb-1.5">{atestadoForm.type === 'FALTA' ? 'Motivo *' : <>Observação <span className="text-slate-600">(opcional)</span></>}</label>
                         <input
-                          type="text"
+                          type="text" required={atestadoForm.type === 'FALTA'}
                           value={atestadoForm.reason}
                           onChange={e => setAtestadoForm(f => ({ ...f, reason: e.target.value }))}
-                          placeholder="Ex.: consulta médica, 1 dia de repouso"
+                          placeholder={atestadoForm.type === 'FALTA' ? 'Ex.: resolver documento no banco' : 'Ex.: consulta médica, 1 dia de repouso'}
                           className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-sm focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 transition-colors placeholder-slate-400"
                         />
                       </div>
                       <Button type="submit" fullWidth loading={atestadoLoading} size="sm">
-                        <Paperclip size={14} /> Enviar Atestado
+                        <Paperclip size={14} /> Enviar {atestadoForm.type === 'FALTA' ? 'Falta' : 'Atestado'}
                       </Button>
                     </form>
                     {myAbsences.length > 0 && (
@@ -746,7 +818,7 @@ export default function PunchPage() {
                               </p>
                               {a.reviewNote && <p className="text-xs text-slate-500 truncate">Gestor: {a.reviewNote}</p>}
                             </div>
-                            {a.status === 'APPROVED' ? <Badge variant="success">Aprovado</Badge>
+                            {a.status === 'APPROVED' ? <Badge variant="success">{a.type === 'ATESTADO' ? 'Abonado' : 'Aprovado'}</Badge>
                               : a.status === 'REJECTED' ? <Badge variant="danger">Recusado</Badge>
                               : <Badge variant="warning">Em análise</Badge>}
                           </div>

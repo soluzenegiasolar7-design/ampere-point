@@ -426,6 +426,10 @@ export default function HRPanel({ employees }: Props) {
                     </button>
                   )}
                   {statusBadge(a.status)}
+                  {/* atestado entra abonado sozinho: o gestor ainda pode recusar depois de ver o anexo */}
+                  {a.status === 'APPROVED' && a.type === 'ATESTADO' && (
+                    <button onClick={() => reviewItem('/api/absences', a.id, 'REJECTED')} className="text-xs text-red-600 hover:bg-red-200 px-2 py-1 rounded-lg bg-red-100 transition-colors">Recusar</button>
+                  )}
                   {a.status === 'PENDING' && (
                     <>
                       <button onClick={() => reviewItem('/api/absences', a.id, 'APPROVED')} className="p-1 rounded-lg bg-green-100 text-green-700 hover:bg-green-200 transition-colors"><Check size={13} /></button>
